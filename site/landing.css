@@ -81,6 +81,33 @@ nav a:hover, .text-link:hover { text-decoration: underline; }
 .settings-shot { padding: clamp(12px, 2vw, 25px); border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 15px; }
 .reminder-shots { display: grid; gap: 18px; }
 .reminder-shot img { aspect-ratio: 16 / 9; object-fit: cover; }
+
+.example-gallery { margin-top: clamp(32px, 5vw, 60px); }
+.example-gallery h3 { font-size: clamp(1.35rem, 2.5vw, 2rem); margin-bottom: 18px; }
+.example-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.example-card { padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+/* Keep portrait and landscape media undistorted inside the same display area. */
+.example-stage {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  padding: 12px;
+  background: linear-gradient(125deg, #d3e2c8, #f6edd9);
+  border-radius: 8px;
+}
+.example-stage :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: 5px;
+}
+.example-card figcaption { padding: 10px 3px 2px; color: var(--muted); font-size: .78rem; }
+.example-card h4 { margin: 0 0 4px; color: var(--ink); font-size: 1rem; }
+.example-card h4 span { margin-left: .5em; color: var(--muted); font-size: .78rem; font-weight: 500; }
+.example-card figcaption a { overflow-wrap: anywhere; }
 .desktop-grid { grid-template-columns: repeat(2, 1fr); }
 .privacy { display: grid; grid-template-columns: 1fr .9fr; align-items: center; gap: 28px; padding: clamp(24px, 4vw, 55px); background: var(--mist); border-radius: 15px; }
 .privacy p:last-child { color: var(--muted); }
@@ -101,6 +128,7 @@ nav a:hover, .text-link:hover { text-decoration: underline; }
   .masthead { min-height: 66px; gap: 12px; }
   nav { display: none; }
   .hero, .reminder-grid, .desktop-grid, .privacy, .insight-grid { grid-template-columns: 1fr; }
+  .example-grid { grid-template-columns: 1fr; }
   .hero { padding-block: 38px; gap: 28px; }
   .desktop-break { display: none; }
   .section, .reminder-section { padding-block: 44px; }
