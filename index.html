@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f7f7ef">
   <title>屏幕时间 · Windows 使用统计与休息提醒</title>
   <link rel="icon" href="site/icon.png">
-  <link rel="stylesheet" href="site/landing.css?v=reminder-gallery">
+  <link rel="stylesheet" href="site/landing.css?v=desktop-reminders">
   <script defer src="site/releases.js"></script>
 </head>
 <body id="top">
@@ -75,7 +75,12 @@
         </div>
         <div class="reminder-shots">
           <figure class="shot settings-shot reminder-shot">
-            <img src="site/reminder-rest.webp" width="1200" height="676" alt="浅色模拟壁纸上躺着的猫和休息倒计时" loading="lazy">
+            <!-- All four scenes share the desktop and the app's countdown styling. -->
+            <div class="reminder-desktop reminder-desktop-default">
+              <img class="reminder-media" src="site/reminder-cat.webp" width="1200" height="675" alt="躺在 Windows 桌面上的默认提醒猫咪" loading="lazy">
+              <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
+              <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
+            </div>
             <figcaption>默认提醒形象与倒计时</figcaption>
           </figure>
           <figure class="shot settings-shot">
@@ -86,11 +91,13 @@
       </div>
       <section class="shell example-gallery" id="reminder-examples" aria-labelledby="example-title">
         <h3 id="example-title">自定义提醒示例</h3>
-        <!-- Show the imported asset against the same simulated desktop for each example. -->
+        <!-- Keep visible desktop space around each imported image or video. -->
         <div class="example-grid">
           <figure class="example-card">
-            <div class="example-stage">
-              <img src="site/examples/hamster.webp" width="960" height="600" alt="奶油色小仓鼠捧着食物，圆圆的眼睛看向镜头" loading="lazy">
+            <div class="reminder-desktop">
+              <img class="reminder-media" src="site/examples/hamster.webp" width="960" height="600" alt="奶油色小仓鼠捧着食物，圆圆的眼睛看向镜头" loading="lazy">
+              <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
+              <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
             </div>
             <figcaption>
               <h4>奶油小仓鼠 <span>图片</span></h4>
@@ -98,8 +105,10 @@
             </figcaption>
           </figure>
           <figure class="example-card">
-            <div class="example-stage">
-              <img src="site/examples/corgi.webp" width="960" height="600" alt="一只戴着红色爱心装饰的柯基犬" loading="lazy">
+            <div class="reminder-desktop">
+              <img class="reminder-media" src="site/examples/corgi.webp" width="960" height="600" alt="一只戴着红色爱心装饰的柯基犬" loading="lazy">
+              <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
+              <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
             </div>
             <figcaption>
               <h4>爱心柯基 <span>图片</span></h4>
@@ -107,12 +116,14 @@
             </figcaption>
           </figure>
           <figure class="example-card">
-            <div class="example-stage">
+            <div class="reminder-desktop">
               <!-- Native controls let visitors choose when motion starts and stops. -->
-              <video width="960" height="600" controls muted playsinline preload="none" poster="site/examples/robot-wave.webp" aria-label="播放小机器人挥手动画">
+              <video class="reminder-media" width="960" height="600" controls muted playsinline preload="none" poster="site/examples/robot-wave.webp" aria-label="播放小机器人挥手动画">
                 <source src="site/examples/robot-wave.mp4" type="video/mp4">
                 <a href="site/examples/robot-wave.mp4">打开短视频</a>
               </video>
+              <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
+              <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
             </div>
             <figcaption>
               <h4>小机器人挥手 <span>短视频</span></h4>

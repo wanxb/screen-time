@@ -80,29 +80,109 @@ nav a:hover, .text-link:hover { text-decoration: underline; }
 .shot figcaption { padding-top: 10px; font-size: .84rem; }
 .settings-shot { padding: clamp(12px, 2vw, 25px); border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 15px; }
 .reminder-shots { display: grid; gap: 18px; }
-.reminder-shot img { aspect-ratio: 16 / 9; object-fit: cover; }
 
 .example-gallery { margin-top: clamp(32px, 5vw, 60px); }
 .example-gallery h3 { font-size: clamp(1.35rem, 2.5vw, 2rem); margin-bottom: 18px; }
 .example-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .example-card { padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
-/* Keep portrait and landscape media undistorted inside the same display area. */
-.example-stage {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 10;
-  padding: 12px;
-  background: linear-gradient(125deg, #d3e2c8, #f6edd9);
+/* Scale the desktop and app chrome together in the feature and gallery cards. */
+.reminder-desktop {
+  position: relative;
+  container-type: inline-size;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: #78838e url("reminder-desktop.webp") center / cover no-repeat;
   border-radius: 8px;
 }
-.example-stage :is(img, video) {
+.reminder-desktop .reminder-media {
+  position: absolute;
+  top: 16%;
+  left: 52%;
+  transform: translateX(-50%);
   display: block;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
+  width: 62%;
+  height: 72%;
   object-fit: contain;
-  border-radius: 5px;
+  border-radius: 0;
+  filter: drop-shadow(0 4px 10px #17253855);
+}
+.reminder-desktop-default .reminder-media {
+  top: 2%;
+  left: 50%;
+  width: 100%;
+  height: 90%;
+}
+/* Match the translucent countdown and corner close mark from the app overlay. */
+.reminder-countdown {
+  position: absolute;
+  top: 12%;
+  left: 6.67%;
+  padding: .8cqw 2.9cqw .8cqw 1cqw;
+  border: 1px solid #ffffff54;
+  border-radius: 1.35cqw;
+  background: #ffffff19;
+  box-shadow: 0 .5cqw 1.6cqw #0003;
+  backdrop-filter: blur(6px) saturate(125%);
+  color: #f9f5ea;
+  font: 650 clamp(13px, 4.6cqw, 34px)/1 Consolas, monospace;
+  text-shadow: 0 1px 4px #0009;
+  pointer-events: none;
+}
+.reminder-countdown span {
+  position: absolute;
+  top: -.9cqw;
+  right: -.9cqw;
+  display: grid;
+  place-items: center;
+  width: max(10px, 2.35cqw);
+  aspect-ratio: 1;
+  border: 1px solid #ffffff66;
+  border-radius: 50%;
+  background: #0004;
+  font: 650 max(8px, 1.55cqw)/1 var(--sans);
+}
+/* Recreate the taskbar with generic icons so personal desktop details stay local. */
+.reminder-taskbar {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.15cqw;
+  height: 5.1cqw;
+  border-top: 1px solid #ffffff85;
+  background: #e7edf3e6;
+}
+.reminder-taskbar i {
+  width: 2.15cqw;
+  height: 2.15cqw;
+}
+.reminder-taskbar i:nth-child(1) {
+  background: linear-gradient(90deg, transparent 43%, #e7edf3 43% 57%, transparent 57%),
+    linear-gradient(transparent 43%, #e7edf3 43% 57%, transparent 57%), #087acc;
+}
+.reminder-taskbar i:nth-child(2) {
+  position: relative;
+  width: 1.6cqw;
+  height: 1.6cqw;
+  border: 1px solid #354657;
+  border-radius: 50%;
+}
+.reminder-taskbar i:nth-child(2)::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 85%;
+  width: .85cqw;
+  height: 1px;
+  transform: rotate(45deg);
+  background: #354657;
+}
+.reminder-taskbar i:nth-child(3) {
+  height: 1.65cqw;
+  border-radius: .3cqw;
+  background: linear-gradient(#e8ab35 26%, #f5c14c 26%);
 }
 .example-card figcaption { padding: 10px 3px 2px; color: var(--muted); font-size: .78rem; }
 .example-card h4 { margin: 0 0 4px; color: var(--ink); font-size: 1rem; }
