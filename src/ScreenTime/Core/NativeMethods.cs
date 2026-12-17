@@ -88,7 +88,7 @@ internal static partial class NativeMethods
     internal static extern bool GetMonitorInfo(nint hMonitor, ref MonitorInfo monitorInfo);
 
     [DllImport("kernel32.dll")]
-    internal static extern uint GetTickCount();
+    internal static extern long GetTickCount64();
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

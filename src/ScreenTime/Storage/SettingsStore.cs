@@ -25,8 +25,8 @@ public sealed class SettingsStore
 
         try
         {
-            await using var stream = File.OpenRead(_paths.SettingsFile);
-            return await JsonSerializer.DeserializeAsync<UserSettings>(stream, JsonOptions.Default, cancellationToken)
+            // Share the writer's gate so a settings read cannot block atomic replacement.
+            return await AtomicFileWriter.ReadJsonAsync<UserSettings>(_paths.SettingsFile, cancellationToken)
                 ?? new UserSettings();
         }
         catch (JsonException)

@@ -18,15 +18,14 @@ public sealed class ReminderScheduler
     {
         if (_isReminderOpen
             || !_settings.ReminderEnabled
-            || snapshot.IsPaused
-            || snapshot.TodayUsage.ContinuousActiveSeconds <= 0)
+            || !snapshot.CanRemind)
         {
             return;
         }
 
         var thresholdSeconds = Math.Max(1, _settings.ReminderIntervalMinutes * 60);
-        if (snapshot.TodayUsage.ContinuousActiveSeconds >= thresholdSeconds
-            && !ReminderSuppressionDetector.TryGetSuppressionReason(snapshot.CurrentApp, out _))
+        // Suppression only delays delivery. The session keeps tracking while the foreground app is in use.
+        if (!ReminderSuppressionDetector.TryGetSuppressionReason(snapshot.CurrentApp, out _))
         {
             _isReminderOpen = true;
             ReminderDue?.Invoke(this, new ReminderDueEventArgs(snapshot.TodayUsage, thresholdSeconds, snapshot.CurrentApp));

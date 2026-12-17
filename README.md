@@ -4,7 +4,7 @@
 
 ## 下载
 
-[下载 Windows 版](https://github.com/wanxb/screen-time/releases/latest/download/ScreenTime-v0.1.7-win-x64.zip)
+[访问官网](https://time.bbing.xyz/) · [下载最新版 Windows x64](https://github.com/wanxb/screen-time/releases/latest/download/ScreenTime-win-x64.zip)
 
 下载压缩包后解压，运行 `ScreenTime.exe` 即可，不需要额外安装 .NET 运行环境。
 
@@ -22,9 +22,11 @@
 
 - 统计今日和每周的软件使用时长
 - 按工作、社交、娱乐、学习、系统、其他分类查看占比
-- 支持连续使用提醒、休息倒计时和全屏提醒遮罩
-- 支持托盘常驻、托盘动画、最小化到托盘
-- 支持浅色、深色、跟随系统主题
+- 显示连续使用时长与下次休息时间，处理空闲、锁屏、睡眠与跨日统计
+- 支持全屏休息提醒，默认形象和自定义图片或短视频可预览
+- 可调素材大小、入场方向、背景模糊和是否允许提前关闭正式提醒
+- 关闭看板后可在托盘继续运行，支持暂停统计和托盘动画
+- 支持浅色、深色、跟随系统和液态玻璃主题
 - 支持开机自启动
 - 数据保存在本机 AppData，不上传云端
 

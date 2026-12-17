@@ -4,11 +4,13 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ScreenTime.Core;
 using ScreenTime.Models;
 using ScreenTime.Services;
+using ScreenTime.Storage;
 using MediaBrush = System.Windows.Media.Brush;
 
 namespace ScreenTime;
@@ -18,6 +20,7 @@ public partial class MainWindow : Window
     private readonly AppBootstrapper _bootstrapper = new();
     private readonly AppIconProvider _appIconProvider = new();
     private UsageTimer? _usageTimer;
+    private WindowsUsageSignals? _usageSignals;
     private ReminderScheduler? _reminderScheduler;
     private SettingsWindow? _settingsWindow;
     private ReminderOverlayWindow? _reminderOverlayWindow;
@@ -38,6 +41,7 @@ public partial class MainWindow : Window
     private readonly bool _startHidden;
     private bool _isExitRequested;
     private bool _isClosingForExit;
+    private bool _exitCleanupComplete;
     private bool _wasMinimized;
     private bool _isDashboardRendering;
     private bool _isDashboardRenderPending;
@@ -83,6 +87,11 @@ public partial class MainWindow : Window
                 _bootstrapper.UsageStore,
                 _bootstrapper.AppCategoryClassifier);
             _usageTimer.SnapshotUpdated += OnSnapshotUpdated;
+            // The hidden tray window retains its HWND, so session events also arrive when the dashboard is closed.
+            if (PresentationSource.FromVisual(this) is HwndSource source)
+            {
+                _usageSignals = new WindowsUsageSignals(source, _usageTimer.SetBlock);
+            }
             _usageTimer.Start();
             _reminderScheduler = new ReminderScheduler(_bootstrapper.Settings);
             _reminderScheduler.ReminderDue += OnReminderDue;
@@ -99,7 +108,8 @@ public partial class MainWindow : Window
             {
                 TodayUsage = _bootstrapper.TodayUsage,
                 IsActive = false,
-                IdleTime = TimeSpan.Zero
+                IdleTime = TimeSpan.Zero,
+                RemainingSeconds = Math.Max(1, _bootstrapper.Settings.ReminderIntervalMinutes) * 60
             });
 
             if (_startHidden)
@@ -125,17 +135,23 @@ public partial class MainWindow : Window
     private void RenderSnapshot(UsageSnapshot snapshot)
     {
         _lastSnapshot = snapshot;
-        var state = snapshot.IsPaused ? "已暂停" : snapshot.IsActive ? "活跃" : "空闲";
-        var remainingSeconds = Math.Max(
-            0,
-            (_bootstrapper.Settings.ReminderIntervalMinutes * 60) - snapshot.TodayUsage.ContinuousActiveSeconds);
+        var state = snapshot.IsPaused ? "已暂停" : snapshot.IsOnBreak ? "休息中" : snapshot.IsActive ? "活跃" : "空闲";
+        var suppressed = ReminderSuppressionDetector.TryGetSuppressionReason(snapshot.CurrentApp, out var suppressionReason);
 
         StateText.Text = state;
         TodayTimeText.Text = FormatDuration(snapshot.TodayUsage.TotalActiveSeconds);
         ContinuousTimeText.Text = FormatDuration(snapshot.TodayUsage.ContinuousActiveSeconds);
-        NextBreakText.Text = FormatDuration(remainingSeconds);
+        // A frozen countdown and a deferred reminder must be distinguishable from an active countdown.
+        NextBreakText.Text = !_bootstrapper.Settings.ReminderEnabled ? "已关闭"
+            : snapshot.IsPaused ? "已暂停"
+            : snapshot.IsOnBreak ? "休息中"
+            : snapshot.RemainingSeconds == 0 && (suppressed || !snapshot.CanRemind) ? "提醒已延后"
+            : FormatDuration(snapshot.RemainingSeconds);
+        NextBreakText.ToolTip = _bootstrapper.Settings.ReminderEnabled && (snapshot.IsPaused || snapshot.IsOnBreak)
+            ? $"当前进度还需使用 {FormatDuration(snapshot.RemainingSeconds)}"
+            : null;
 
-        var reminderStatus = ReminderSuppressionDetector.TryGetSuppressionReason(snapshot.CurrentApp, out var suppressionReason)
+        var reminderStatus = suppressed && snapshot.RemainingSeconds == 0
             ? $" · 提醒延后：{suppressionReason}"
             : string.Empty;
         var status = $"{FormatDuration((int)snapshot.IdleTime.TotalSeconds)}空闲 · {snapshot.TodayUsage.Apps.Count} 个软件 · {snapshot.UpdatedAt:HH:mm:ss}{reminderStatus}";
@@ -273,8 +289,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_bootstrapper.Settings);
-        _settingsWindow.Closed += async (_, _) =>
+        _settingsWindow = new SettingsWindow(_bootstrapper.Settings, _bootstrapper.SettingsStore, _bootstrapper.Paths);
+        _settingsWindow.Closed += (_, _) =>
         {
             var saved = _settingsWindow.SettingsSaved;
             _settingsWindow = null;
@@ -286,7 +302,7 @@ public partial class MainWindow : Window
 
             try
             {
-                await _bootstrapper.SettingsStore.SaveAsync(_bootstrapper.Settings);
+                // The dialog saves the draft before applying it to the shared settings.
                 ThemeService.Apply(_bootstrapper.Settings.ThemeMode);
                 ThemeService.ApplyWindowTitleBar(this, _bootstrapper.Settings.ThemeMode);
                 ApplyLiquidGlassBackdrop();
@@ -296,8 +312,8 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                AppLogger.Log(ex, "Saving settings failed");
-                StatusText.Text = $"设置保存失败：{ex.Message}";
+                AppLogger.Log(ex, "Applying saved settings failed");
+                StatusText.Text = $"设置已保存，应用失败：{ex.Message}";
             }
         };
         _settingsWindow.Show();
@@ -363,23 +379,42 @@ public partial class MainWindow : Window
             }
         }
 
-        _reminderOverlayWindow = new ReminderOverlayWindow(_bootstrapper.Settings);
-        _reminderOverlayWindow.Closed += async (_, _) =>
+        var usageTimer = _usageTimer;
+        var triggeredAt = DateTimeOffset.Now;
+        _settingsWindow?.ClosePreview();
+        usageTimer.SetBlock(UsageBlock.Reminder, true);
+        try
         {
-            var action = _reminderOverlayWindow.Action;
+            var overlay = new ReminderOverlayWindow(_bootstrapper.Settings, new ReminderMediaStore(_bootstrapper.Paths));
+            _reminderOverlayWindow = overlay;
+            overlay.Closed += (_, _) => _ = FinishReminderAsync(overlay.Action);
+            overlay.Show();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log(ex, "Showing reminder failed");
+            _ = FinishReminderAsync("overlay_error");
+        }
+
+        async Task FinishReminderAsync(string action)
+        {
             _reminderOverlayWindow = null;
             _reminderScheduler?.MarkReminderClosed();
+            // The timer settles the measured break. Closing the window only records the user's action.
+            if (action == "app_exit")
+            {
+                return;
+            }
             try
             {
-                await _usageTimer.ResetContinuousAsync(action);
+                await usageTimer.EndReminderAsync(e, triggeredAt, action);
             }
             catch (Exception ex)
             {
-                AppLogger.Log(ex, "Resetting continuous usage after reminder failed");
+                AppLogger.Log(ex, "Saving reminder result failed");
                 StatusText.Text = $"休息记录保存失败：{ex.Message}";
             }
-        };
-        _reminderOverlayWindow.Show();
+        }
     }
 
     private async void ShowMainWindow()
@@ -462,6 +497,8 @@ public partial class MainWindow : Window
 
         if (_isClosingForExit)
         {
+            // Keep the dispatcher alive if another exit request arrives during the pending save.
+            e.Cancel = !_exitCleanupComplete;
             return;
         }
 
@@ -470,14 +507,31 @@ public partial class MainWindow : Window
 
         try
         {
+            _reminderOverlayWindow?.ForceClose();
+            _usageSignals?.Dispose();
             if (_usageTimer is not null)
             {
-                await _usageTimer.StopAsync();
-                _usageTimer.Dispose();
+                try
+                {
+                    await _usageTimer.StopAsync();
+                }
+                finally
+                {
+                    _usageTimer.Dispose();
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log(ex, "Saving usage during shutdown failed");
+        }
 
-            _reminderOverlayWindow?.ForceClose();
-            _settingsWindow?.Close();
+        try
+        {
+            if (_settingsWindow is { } settings)
+            {
+                await settings.CloseForExitAsync();
+            }
             _trayService?.Dispose();
             _liquidGlassBackdrop.Dispose();
         }
@@ -487,6 +541,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _exitCleanupComplete = true;
             _ = Dispatcher.BeginInvoke(new Action(Close));
         }
     }

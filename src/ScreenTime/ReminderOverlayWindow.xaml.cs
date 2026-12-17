@@ -12,6 +12,7 @@ using Microsoft.Web.WebView2.Core;
 using ScreenTime.Core;
 using ScreenTime.Models;
 using ScreenTime.Services;
+using ScreenTime.Storage;
 using DrawingColor = System.Drawing.Color;
 using Point = System.Windows.Point;
 
@@ -20,6 +21,7 @@ namespace ScreenTime;
 public partial class ReminderOverlayWindow : Window
 {
     private const string AssetHostName = "screen-time-assets.local";
+    private const string CustomMediaHost = "screen-time-reminder.local";
     private const uint WdaNone = 0x00000000;
     private const uint WdaExcludeFromCapture = 0x00000011;
     private const double MaxBackdropBlurRadius = 34;
@@ -29,19 +31,27 @@ public partial class ReminderOverlayWindow : Window
     private readonly string? _entryVideoFile;
     private readonly string? _idleVideoFile;
     private readonly string[] _imageFrameFiles;
+    private readonly string? _customMediaFile;
+    private readonly string _customMediaDirectory;
+    private readonly bool _preview;
     private readonly KeyboardBlocker _keyboardBlocker = new();
     private TimeSpan _remaining;
+    private long _breakEndsAt;
     private bool _canClose;
     private bool _webViewReady;
+    private bool _isClosing;
 
-    public ReminderOverlayWindow(UserSettings settings)
+    internal ReminderOverlayWindow(UserSettings settings, ReminderMediaStore mediaStore, bool preview = false)
     {
         InitializeComponent();
         _settings = settings;
+        _preview = preview;
+        _customMediaDirectory = mediaStore.DirectoryPath;
+        _customMediaFile = mediaStore.Resolve(settings.ReminderMediaFile);
         _assetDirectory = TryGetCharacterAssetDirectory(settings.ReminderCharacter);
         (_entryVideoFile, _idleVideoFile) = TryGetCharacterVideoFiles(_assetDirectory, settings.ReminderCharacter);
         _imageFrameFiles = GetCharacterImageFrames(_assetDirectory, settings.ReminderCharacter);
-        _remaining = TimeSpan.FromMinutes(Math.Max(1, settings.BreakDurationMinutes));
+        _remaining = preview ? TimeSpan.FromSeconds(8) : TimeSpan.FromMinutes(Math.Max(1, settings.BreakDurationMinutes));
         _timer = new DispatcherTimer
         {
             Interval = TimeSpan.FromSeconds(1)
@@ -52,6 +62,9 @@ public partial class ReminderOverlayWindow : Window
     }
 
     public string Action { get; private set; } = "completed";
+
+    // Preview always allows dismissal through the shared timer control.
+    private bool CanCloseEarly => _preview || _settings.AllowCloseFullscreenReminder;
 
     public void ForceClose()
     {
@@ -65,14 +78,23 @@ public partial class ReminderOverlayWindow : Window
         try
         {
             RenderCountdown();
+            // Uptime advances through sleep, so waking after the deadline completes the same break.
+            _breakEndsAt = IdleDetector.Now + (long)_remaining.TotalMilliseconds;
             _timer.Start();
             ActivateOverlay();
             CaptureBlurredDesktopBackdrop();
-            _keyboardBlocker.Start(_settings.AllowCloseFullscreenReminder ? CloseFromKeyboard : null);
+            if (!_preview)
+            {
+                _keyboardBlocker.Start(_settings.AllowCloseFullscreenReminder ? CloseFromKeyboard : null);
+            }
             await InitializeWebViewAsync();
         }
         catch (Exception ex)
         {
+            if (_isClosing)
+            {
+                return;
+            }
             AppLogger.Log(ex, "Reminder overlay initialization failed");
             Action = "overlay_error";
             _canClose = true;
@@ -97,6 +119,10 @@ public partial class ReminderOverlayWindow : Window
         }
 
         await ReminderWebView.EnsureCoreWebView2Async();
+        if (_isClosing)
+        {
+            return;
+        }
         ReminderWebView.DefaultBackgroundColor = DrawingColor.Transparent;
         ReminderWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
         ReminderWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -110,13 +136,20 @@ public partial class ReminderOverlayWindow : Window
                 CoreWebView2HostResourceAccessKind.Allow);
         }
 
+        if (_customMediaFile is not null)
+        {
+            // Only the dedicated media folder is visible to the page. Direct media loads need no CORS access.
+            ReminderWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                CustomMediaHost, _customMediaDirectory, CoreWebView2HostResourceAccessKind.DenyCors);
+        }
+
         _webViewReady = true;
         ReminderWebView.NavigateToString(BuildReminderHtml());
     }
 
     private void OnTick(object? sender, EventArgs e)
     {
-        _remaining -= TimeSpan.FromSeconds(1);
+        _remaining = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, _breakEndsAt - IdleDetector.Now) / 1000d));
         if (_remaining <= TimeSpan.Zero)
         {
             Action = "completed";
@@ -140,17 +173,38 @@ public partial class ReminderOverlayWindow : Window
 
     private string BuildReminderHtml()
     {
-        var closeDisplay = _settings.AllowCloseFullscreenReminder ? "grid" : "none";
+        var closeDisplay = CanCloseEarly ? "grid" : "none";
+        var closeLabel = _preview ? "关闭预览" : "关闭提醒";
+        var isPreview = _preview ? "true" : "false";
         var entrySource = _entryVideoFile is null ? string.Empty : $"https://{AssetHostName}/{_entryVideoFile}";
         var idleSource = _idleVideoFile is null ? string.Empty : $"https://{AssetHostName}/{_idleVideoFile}";
         var frameSources = JsonSerializer.Serialize(_imageFrameFiles.Select(file => $"https://{AssetHostName}/{file}").ToArray());
         var initialCountdown = JsonSerializer.Serialize($"{(int)_remaining.TotalMinutes:00}:{_remaining.Seconds:00}");
+        var customSource = _customMediaFile is null ? null : $"https://{CustomMediaHost}/{Path.GetFileName(_customMediaFile)}";
+        var customVideo = Path.GetExtension(_customMediaFile) == ".mp4";
+        var customSize = Math.Clamp(_settings.ReminderMediaSizePercent, ReminderMediaStore.MinSizePercent, ReminderMediaStore.MaxSizePercent);
+        // Place the starting point beyond the chosen edge while keeping the final box centered.
+        var entrance = _settings.GetReminderMediaEntrance();
+        var (customEntranceX, customEntranceY) = entrance switch
+        {
+            ReminderMediaEntrance.Top => ("0px", "-95vh"),
+            ReminderMediaEntrance.Bottom => ("0px", "95vh"),
+            ReminderMediaEntrance.Left => ("-95vw", "0px"),
+            ReminderMediaEntrance.Right => ("95vw", "0px"),
+            ReminderMediaEntrance.TopLeft => ("-95vw", "-95vh"),
+            ReminderMediaEntrance.BottomLeft => ("-95vw", "95vh"),
+            ReminderMediaEntrance.TopRight => ("95vw", "-95vh"),
+            ReminderMediaEntrance.Center => ("0px", "0px"),
+            _ => ("95vw", "95vh")
+        };
+        var entranceScale = entrance == ReminderMediaEntrance.Center ? "0.18" : "0.88";
 
         return $$"""
 <!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://{{AssetHostName}} https://{{CustomMediaHost}}; media-src https://{{AssetHostName}} https://{{CustomMediaHost}}; script-src 'unsafe-inline'; style-src 'unsafe-inline'" />
   <style>
     * { box-sizing: border-box; }
     html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
@@ -186,6 +240,26 @@ public partial class ReminderOverlayWindow : Window
       filter: drop-shadow(0 18px 28px rgba(0,0,0,0.22));
     }
     #sprite.active { display: block; }
+    /* Center the media at rest and animate the centered box so tall and wide assets follow the same path. */
+    .custom-layer { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+    .custom-layer[hidden] { display: none; }
+    .custom-layer > .custom-media {
+      position: static;
+      display: block;
+      width: min({{customSize}}vw, {{customSize * 1920 / 100}}px);
+      height: min({{customSize}}vh, {{customSize * 1080 / 100}}px);
+      opacity: 1;
+      visibility: visible;
+      object-fit: contain;
+      filter: drop-shadow(0 12px 28px rgba(0,0,0,0.24));
+      animation: float-in 880ms cubic-bezier(0.2, 0.75, 0.23, 1) both;
+    }
+    @keyframes float-in {
+      from { transform: translate3d({{customEntranceX}}, {{customEntranceY}}, 0) scale({{entranceScale}}); opacity: 0; }
+      to { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) { .custom-layer > .custom-media { animation: none; } }
+    /* Keep the original countdown above every asset, including during entrance and fallback. */
     .timer {
       position: absolute;
       left: 128px;
@@ -228,12 +302,13 @@ public partial class ReminderOverlayWindow : Window
 </head>
 <body>
   <div class="stage">
-    <video id="entry" playsinline muted preload="auto" src="{{HtmlEncoder.Default.Encode(entrySource)}}"></video>
-    <video id="idle" playsinline muted preload="auto" src="{{HtmlEncoder.Default.Encode(idleSource)}}"></video>
+    <video id="entry" playsinline muted preload="none" data-source="{{HtmlEncoder.Default.Encode(entrySource)}}"></video>
+    <video id="idle" playsinline muted preload="none" data-source="{{HtmlEncoder.Default.Encode(idleSource)}}"></video>
     <img id="sprite" alt="" />
+    <div id="custom-layer" class="custom-layer" hidden></div>
     <div class="timer">
       <div id="countdown"></div>
-      <button id="close" aria-label="关闭">×</button>
+      <button id="close" type="button" aria-label="{{closeLabel}}">×</button>
     </div>
   </div>
   <script>
@@ -241,6 +316,8 @@ public partial class ReminderOverlayWindow : Window
     const idle = document.getElementById('idle');
     const sprite = document.getElementById('sprite');
     const frames = {{frameSources}};
+    const customSource = {{JsonSerializer.Serialize(customSource)}};
+    const customVideo = {{JsonSerializer.Serialize(customVideo)}};
     let frameIndex = 0;
     let spriteTimer = null;
 
@@ -271,7 +348,7 @@ public partial class ReminderOverlayWindow : Window
     function playVideo(video) {
       show(video);
       const promise = video.play();
-      if (promise) promise.catch(() => {});
+      if (promise) promise.catch(() => video === entry ? playIdle() : playSprite());
     }
 
     function hasSource(video) {
@@ -286,7 +363,10 @@ public partial class ReminderOverlayWindow : Window
 
       idle.currentTime = 0;
       if (idle.readyState >= 2) playVideo(idle);
-      else idle.addEventListener('canplay', () => playVideo(idle), { once: true });
+      else {
+        idle.addEventListener('canplay', () => playVideo(idle), { once: true });
+        idle.load();
+      }
     }
 
     entry.addEventListener('ended', () => {
@@ -296,25 +376,71 @@ public partial class ReminderOverlayWindow : Window
     entry.addEventListener('error', () => {
       playIdle();
     });
-    idle.addEventListener('ended', () => {
-      idle.currentTime = 0;
-      const promise = idle.play();
-      if (promise) promise.catch(() => {});
-    });
+    idle.loop = true;
+    idle.addEventListener('error', playSprite);
 
-    document.getElementById('close').addEventListener('click', () => {
-      chrome.webview.postMessage('close');
-    });
-
-    if (hasSource(entry)) {
-      if (entry.readyState >= 2) playVideo(entry);
-      else entry.addEventListener('canplay', () => playVideo(entry), { once: true });
-      entry.load();
-    } else if (hasSource(idle)) {
-      playIdle();
-    } else {
-      playSprite();
+    const requestClose = () => chrome.webview.postMessage('close');
+    document.getElementById('close').addEventListener('click', requestClose);
+    // WebView2 receives keyboard events while the preview has focus.
+    if ({{isPreview}}) {
+      window.addEventListener('keydown', event => {
+        if (event.key === 'Escape') requestClose();
+      });
     }
+
+    function playBuiltIn() {
+      if (entry.dataset.source) entry.src = entry.dataset.source;
+      if (idle.dataset.source) idle.src = idle.dataset.source;
+      if (hasSource(entry)) {
+        entry.addEventListener('canplay', () => playVideo(entry), { once: true });
+        entry.load();
+      } else {
+        playIdle();
+      }
+    }
+
+    function playCustom() {
+      const layer = document.getElementById('custom-layer');
+      const media = document.createElement(customVideo ? 'video' : 'img');
+      media.className = 'custom-media';
+      layer.append(media);
+      let failed = false;
+      // A missing codec or stalled load must leave the shared countdown usable and switch to the built-in artwork.
+      const timeout = setTimeout(fallback, 3500);
+      function fallback() {
+        if (failed) return;
+        failed = true;
+        clearTimeout(timeout);
+        if (customVideo) media.pause();
+        media.remove();
+        playBuiltIn();
+      }
+      function reveal() {
+        if (failed) return;
+        clearTimeout(timeout);
+        layer.hidden = false;
+      }
+
+      media.addEventListener('error', fallback);
+      if (customVideo) {
+        media.muted = true;
+        media.loop = true;
+        media.playsInline = true;
+        media.addEventListener('loadedmetadata', () => {
+          if (!Number.isFinite(media.duration) || media.duration > 30 || !media.videoWidth) fallback();
+        }, { once: true });
+        media.addEventListener('playing', reveal, { once: true });
+        media.src = customSource;
+        media.play().catch(fallback);
+      } else {
+        media.alt = '';
+        media.addEventListener('load', reveal, { once: true });
+        media.src = customSource;
+      }
+    }
+
+    if (customSource) playCustom();
+    else playBuiltIn();
   </script>
 </body>
 </html>
@@ -385,7 +511,8 @@ public partial class ReminderOverlayWindow : Window
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (e.TryGetWebMessageAsString().Equals("close", StringComparison.OrdinalIgnoreCase))
+        // Only the generated reminder page may request dismissal, and the native setting remains authoritative.
+        if (CanCloseEarly && e.Source == "about:blank" && e.WebMessageAsJson == "\"close\"")
         {
             Action = "closed";
             _canClose = true;
@@ -449,7 +576,7 @@ public partial class ReminderOverlayWindow : Window
     private void OnKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         e.Handled = true;
-        if (e.Key == System.Windows.Input.Key.Escape && _settings.AllowCloseFullscreenReminder)
+        if (e.Key == System.Windows.Input.Key.Escape && CanCloseEarly)
         {
             Action = "closed";
             _canClose = true;
@@ -459,13 +586,14 @@ public partial class ReminderOverlayWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (!_settings.AllowCloseFullscreenReminder && !_canClose)
+        if (!CanCloseEarly && !_canClose)
         {
             e.Cancel = true;
             return;
         }
 
         _keyboardBlocker.Dispose();
+        _isClosing = true;
         _timer.Stop();
         _timer.Tick -= OnTick;
         if (ReminderWebView.CoreWebView2 is not null)
@@ -488,6 +616,7 @@ public partial class ReminderOverlayWindow : Window
         private const int VkLeftWin = 0x5B;
         private const int VkRightWin = 0x5C;
         private const int VkS = 0x53;
+        private const int VkL = 0x4C;
         private readonly LowLevelKeyboardProc _proc;
         private nint _hook;
         private Action? _onEscape;
@@ -511,7 +640,7 @@ public partial class ReminderOverlayWindow : Window
             {
                 var message = wParam.ToInt32();
                 var virtualKey = Marshal.ReadInt32(lParam);
-                if (IsScreenshotShortcutKey(virtualKey))
+                if (IsSystemShortcutKey(virtualKey))
                 {
                     return CallNextHookEx(_hook, nCode, wParam, lParam);
                 }
@@ -527,7 +656,7 @@ public partial class ReminderOverlayWindow : Window
             return CallNextHookEx(_hook, nCode, wParam, lParam);
         }
 
-        private static bool IsScreenshotShortcutKey(int virtualKey)
+        private static bool IsSystemShortcutKey(int virtualKey)
         {
             if (virtualKey == VkSnapshot)
             {
@@ -539,7 +668,9 @@ public partial class ReminderOverlayWindow : Window
                 return true;
             }
 
-            return virtualKey == VkS && IsKeyDown(VkShift) && (IsKeyDown(VkLeftWin) || IsKeyDown(VkRightWin));
+            // Allow Windows to lock the session while the rest overlay owns the keyboard.
+            var windowsKeyDown = IsKeyDown(VkLeftWin) || IsKeyDown(VkRightWin);
+            return windowsKeyDown && (virtualKey == VkL || virtualKey == VkS && IsKeyDown(VkShift));
         }
 
         private static bool IsKeyDown(int virtualKey)

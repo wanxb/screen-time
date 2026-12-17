@@ -31,9 +31,7 @@ public sealed class UsageStore
 
         try
         {
-            await using var stream = File.OpenRead(file);
-            return await JsonSerializer.DeserializeAsync<DailyUsage>(stream, JsonOptions.Default, cancellationToken)
-                ?? new DailyUsage { Date = date };
+            return await ReadDayAsync(file, date, cancellationToken);
         }
         catch (JsonException)
         {
@@ -56,14 +54,46 @@ public sealed class UsageStore
 
         try
         {
-            await using var stream = File.OpenRead(file);
-            return await JsonSerializer.DeserializeAsync<DailyUsage>(stream, JsonOptions.Default, cancellationToken)
-                ?? new DailyUsage { Date = date };
+            return await ReadDayAsync(file, date, cancellationToken);
         }
         catch (JsonException)
         {
             return new DailyUsage { Date = date };
         }
+    }
+
+    private static async Task<DailyUsage> ReadDayAsync(string file, DateOnly date, CancellationToken cancellationToken)
+    {
+        var usage = await AtomicFileWriter.ReadJsonAsync<DailyUsage>(file, cancellationToken) ?? new DailyUsage();
+        // The requested file owns the date. Restore collection invariants for older or edited profiles.
+        usage.Date = date;
+        usage.HourlyCategorySeconds ??= [];
+        usage.Reminders ??= [];
+        var apps = new Dictionary<string, AppUsage>(StringComparer.OrdinalIgnoreCase);
+        if (usage.Apps is not null)
+        {
+            foreach (var (key, app) in usage.Apps)
+            {
+                if (app is null)
+                {
+                    continue;
+                }
+                if (apps.TryGetValue(key, out var previous))
+                {
+                    // Earlier case-sensitive loads could create two rows for one executable.
+                    var latest = app.LastUsedAt > previous.LastUsedAt ? app : previous;
+                    latest.ActiveSeconds = app.ActiveSeconds + previous.ActiveSeconds;
+                    latest.FirstUsedAt = app.FirstUsedAt < previous.FirstUsedAt ? app.FirstUsedAt : previous.FirstUsedAt;
+                    apps[key] = latest;
+                }
+                else
+                {
+                    apps.Add(key, app);
+                }
+            }
+        }
+        usage.Apps = apps;
+        return usage;
     }
 
     public Task SaveAsync(DailyUsage usage, CancellationToken cancellationToken = default)

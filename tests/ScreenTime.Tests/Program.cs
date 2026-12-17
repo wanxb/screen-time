@@ -2,6 +2,8 @@
 using ScreenTime.Models;
 using ScreenTime.Services;
 using ScreenTime.Storage;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
@@ -12,10 +14,23 @@ var tests = new (string Name, Func<Task> Run)[]
     ("App category classifier matches process, path, and name", TestAppCategoryClassifier),
     ("App category classifier uses window title hints", TestAppCategoryClassifierWindowTitle),
     ("Reminder suppression detector skips full-screen media and presentations", TestReminderSuppressionDetector),
+    ("Usage timeline defers reminders and settles idle gaps", TestIdleTimeline),
+    ("Usage timeline handles overlapping lock and sleep", TestBlockedTimeline),
+    ("Usage timeline distinguishes early dismissal from finished rest", TestReminderTimeline),
+    ("Windows window routes lock and power messages to the usage timeline", TestWindowsUsageSignals),
     ("Atomic file writer creates and replaces files", TestAtomicFileWriter),
     ("Settings store creates defaults", TestSettingsStoreCreatesDefaults),
     ("Settings store backs up corrupt JSON", TestSettingsStoreCorruptJson),
-    ("Usage store round-trips daily usage", TestUsageStoreRoundTrip)
+    ("Usage store round-trips daily usage", TestUsageStoreRoundTrip),
+    ("Usage samples survive a long lock and resume", StressTests.UsageAfterLock),
+    ("Usage samples survive midnight and a calendar rollback", StressTests.CalendarRollback),
+    ("An open reminder stays on its original day after clock rollback", StressTests.ReminderAcrossCalendarRollback),
+    ("Usage history takes its date and collections from the file boundary", StressTests.UsageFileShape),
+    ("Concurrent usage readers always see complete snapshots", StressTests.ConcurrentUsageFiles),
+    ("Locked and canceled saves preserve the previous snapshot", StressTests.InterruptedWrites),
+    ("Only one writer can own a profile and reopening releases ownership", StressTests.ConcurrentProfileOwners),
+    ("Usage timeline survives overlapping blocks and idle boundaries", StressTests.RandomizedTimeline),
+    ("Concurrent reminder imports clean up invalid and canceled files", StressTests.ConcurrentMediaImports)
 };
 
 var failed = 0;
@@ -43,6 +58,113 @@ if (failed > 0)
 
 Console.WriteLine($"{tests.Length} test(s) passed.");
 return 0;
+
+static UsageSession CreateAlmostDueSession()
+{
+    var session = new UsageSession();
+    // Keep an unbroken input history up to 44:50, ten seconds before the default interval.
+    for (var seconds = 0; seconds <= 2690; seconds += 10)
+    {
+        session.Observe(seconds * 1000L, seconds * 1000L, 60_000, 180_000);
+    }
+    return session;
+}
+
+static Task TestIdleTimeline()
+{
+    var session = CreateAlmostDueSession();
+    session.Observe(2_700_000, 2_690_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(2700, 0, true, false), session.GetProgress(2_700_000, 2_700_000, true));
+    session.Observe(2_750_000, 2_690_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(2690, 10, false, false), session.GetProgress(2_750_000, 2_700_000, true));
+    session.Observe(2_810_000, 2_810_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(2690, 10, true, false), session.GetProgress(2_810_000, 2_700_000, true));
+    session.Observe(2_820_000, 2_820_000, 60_000, 180_000);
+    AssertEqual(true, session.GetProgress(2_820_000, 2_700_000, true).CanRemind);
+    AssertEqual(false, session.GetProgress(2_823_000, 2_700_000, true).CanRemind);
+
+    // Returning on the exact deadline must reset even if the idle transition was missed between polls.
+    session = CreateAlmostDueSession();
+    session.Observe(2_870_000, 2_870_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(0, 2700, true, false), session.GetProgress(2_870_000, 2_700_000, true));
+    session = CreateAlmostDueSession();
+    session.Observe(2_870_000, 2_869_999, 60_000, 180_000);
+    AssertEqual(10, session.GetProgress(2_870_000, 2_700_000, true).RemainingSeconds);
+    return Task.CompletedTask;
+}
+
+static Task TestBlockedTimeline()
+{
+    var session = CreateAlmostDueSession();
+    session.SetBlock(2_690_000, UsageBlock.Locked, true, 180_000);
+    session.SetBlock(2_710_000, UsageBlock.Locked, false, 180_000);
+    session.Observe(2_711_000, 2_710_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(2690, 10, false, false), session.GetProgress(2_711_000, 2_700_000, true));
+    session.Observe(2_711_001, 2_711_001, 60_000, 180_000);
+    AssertEqual(true, session.GetProgress(2_711_001, 2_700_000, true).IsActive);
+
+    session = CreateAlmostDueSession();
+    session.SetBlock(2_690_000, UsageBlock.Locked, true, 180_000);
+    session.SetBlock(2_700_000, UsageBlock.Suspended, true, 180_000);
+    session.SetBlock(2_850_000, UsageBlock.Suspended, false, 180_000);
+    session.Observe(2_860_000, 2_860_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(2690, 10, false, false), session.GetProgress(2_860_000, 2_700_000, true));
+    session.SetBlock(2_870_000, UsageBlock.Locked, false, 180_000);
+    AssertEqual(new SessionProgress(0, 2700, false, false), session.GetProgress(2_870_000, 2_700_000, true));
+    return Task.CompletedTask;
+}
+
+static Task TestReminderTimeline()
+{
+    var session = CreateAlmostDueSession();
+    session.Observe(2_700_000, 2_700_000, 60_000, 180_000);
+    session.SetBlock(2_700_000, UsageBlock.Reminder, true, 180_000);
+    session.SetBlock(2_720_000, UsageBlock.Reminder, false, 180_000);
+    session.DelayReminder(2_780_000);
+    session.Observe(2_721_000, 2_721_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(2700, 0, true, false), session.GetProgress(2_721_000, 2_700_000, true));
+    session.Observe(2_780_000, 2_780_000, 60_000, 180_000);
+    AssertEqual(true, session.GetProgress(2_780_000, 2_700_000, true).CanRemind);
+    // Completing the reopened reminder clears elapsed use through the automatic rest path.
+    session.SetBlock(2_780_000, UsageBlock.Reminder, true, 180_000);
+    session.Observe(2_960_000, 2_780_000, 60_000, 180_000);
+    AssertEqual(new SessionProgress(0, 2700, false, false), session.GetProgress(2_960_000, 2_700_000, true));
+    return Task.CompletedTask;
+}
+
+static Task TestWindowsUsageSignals()
+{
+    // Send the real message IDs to a disposable test HWND without locking or suspending the machine.
+    var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var thread = new Thread(() =>
+    {
+        try
+        {
+            using var window = new HwndSource(new HwndSourceParameters("ScreenTime usage signal test") { WindowStyle = 0 });
+            var signals = new List<(UsageBlock Block, bool Enabled)>();
+            using (var listener = new WindowsUsageSignals(window, (block, enabled) => signals.Add((block, enabled))))
+            {
+                WindowsTestMessages.SendMessage(window.Handle, 0x02B1, 0x7, 0);
+                WindowsTestMessages.SendMessage(window.Handle, 0x0218, 0x0004, 0);
+                WindowsTestMessages.SendMessage(window.Handle, 0x0218, 0x0012, 0);
+                WindowsTestMessages.SendMessage(window.Handle, 0x02B1, 0x8, 0);
+            }
+            WindowsTestMessages.SendMessage(window.Handle, 0x02B1, 0x7, 0);
+
+            (UsageBlock, bool)[] expected = [(UsageBlock.Locked, true), (UsageBlock.Suspended, true),
+                (UsageBlock.Suspended, false), (UsageBlock.Locked, false)];
+            AssertTrue(signals.SequenceEqual(expected), "Expected lock and power events in order and no events after disposal.");
+            completion.SetResult();
+        }
+        catch (Exception ex)
+        {
+            completion.SetException(ex);
+        }
+    }) { IsBackground = true };
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    return completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
+}
 
 static Task TestCpuLoadClassifier()
 {
@@ -346,4 +468,11 @@ sealed class BitmapFrameSet : IDisposable
             frame.Dispose();
         }
     }
+}
+
+internal static class WindowsTestMessages
+{
+    // The test only sends messages to the window it owns on its STA thread.
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    internal static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
 }

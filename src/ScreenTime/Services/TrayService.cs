@@ -96,7 +96,7 @@ public sealed class TrayService : IDisposable
 
     public void UpdateSnapshot(UsageSnapshot snapshot)
     {
-        var state = _isPaused ? "已暂停" : snapshot.IsActive ? "活跃" : "空闲";
+        var state = _isPaused ? "已暂停" : snapshot.IsOnBreak ? "休息中" : snapshot.IsActive ? "活跃" : "空闲";
         var cpuUsage = CpuUsage.UsagePercent;
         var text = $"屏幕时间\n{state} · 今日 {FormatDuration(snapshot.TodayUsage.TotalActiveSeconds)}\nCPU: {cpuUsage:0.0}%";
         _notifyIcon.Text = text.Length > 63 ? text[..63] : text;

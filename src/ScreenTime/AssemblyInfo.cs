@@ -1,4 +1,8 @@
 using System.Windows;
+using System.Runtime.CompilerServices;
+
+// Tests drive the usage timeline without depending on a desktop session or real time.
+[assembly: InternalsVisibleTo("ScreenTime.Tests")]
 
 [assembly:ThemeInfo(
     ResourceDictionaryLocation.None,            //where theme specific resource dictionaries are located

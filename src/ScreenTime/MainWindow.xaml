@@ -265,7 +265,8 @@
                     CornerRadius="8">
                 <StackPanel>
                     <TextBlock Text="下次休息" Style="{StaticResource CardTitleStyle}" />
-                    <TextBlock x:Name="NextBreakText" Text="50 分钟" Style="{StaticResource CardValueStyle}" />
+                    <!-- The configured interval is loaded at startup. Avoid displaying a preset that may be wrong. -->
+                    <TextBlock x:Name="NextBreakText" Text="—" Style="{StaticResource CardValueStyle}" />
                 </StackPanel>
             </Border>
 

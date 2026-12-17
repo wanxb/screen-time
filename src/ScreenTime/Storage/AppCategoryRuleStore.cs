@@ -25,12 +25,9 @@ public sealed class AppCategoryRuleStore
 
         try
         {
-            AppCategoryRuleSet loaded;
-            await using (var stream = File.OpenRead(_paths.AppCategoriesFile))
-            {
-                loaded = await JsonSerializer.DeserializeAsync<AppCategoryRuleSet>(stream, JsonOptions.Default, cancellationToken)
-                    ?? CreateDefaults();
-            }
+            // Read through the same gate used to persist a rule migration.
+            var loaded = await AtomicFileWriter.ReadJsonAsync<AppCategoryRuleSet>(_paths.AppCategoriesFile, cancellationToken)
+                ?? CreateDefaults();
 
             var defaults = CreateDefaults();
             if (loaded.Version < defaults.Version)

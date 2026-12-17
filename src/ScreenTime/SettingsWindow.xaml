@@ -1,13 +1,14 @@
 ﻿<Window x:Class="ScreenTime.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="clr-namespace:ScreenTime.Models"
         Title="设置"
         Icon="Assets/AppIcon.ico"
-        Height="540"
+        Height="620"
         Width="900"
-        MinHeight="540"
+        MinHeight="620"
         MinWidth="900"
-        MaxHeight="540"
+        MaxHeight="620"
         MaxWidth="900"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
@@ -54,7 +55,108 @@
             </Setter>
         </Style>
 
+        <!-- The popup and sliders keep a full hit area around their thinner themed tracks. -->
+        <ControlTemplate x:Key="TrackButtonTemplate" TargetType="RepeatButton">
+            <Grid Background="Transparent">
+                <Border Height="4" VerticalAlignment="Center" CornerRadius="2" Background="{TemplateBinding Background}" />
+            </Grid>
+        </ControlTemplate>
+
+        <Style x:Key="SettingsSliderStyle" TargetType="Slider">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Margin="2,0" Background="Transparent">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"
+                                                  Background="{DynamicResource AccentBrush}" Template="{StaticResource TrackButtonTemplate}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"
+                                                  Background="{DynamicResource InputBorderBrush}" Template="{StaticResource TrackButtonTemplate}" />
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="15" Height="15" VerticalAlignment="Center" Cursor="Hand">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="Knob" CornerRadius="8" BorderThickness="1"
+                                                        Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AccentBrush}" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Knob" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Knob" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <ControlTemplate x:Key="PopupPageButtonTemplate" TargetType="RepeatButton">
+            <Border Background="Transparent" />
+        </ControlTemplate>
+
+        <Style x:Key="PopupScrollBarStyle" TargetType="ScrollBar">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent" Margin="2,1">
+                            <Border Width="4" CornerRadius="2" Background="{DynamicResource SurfaceAltBrush}" />
+                            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Focusable="False"
+                                                  Template="{StaticResource PopupPageButtonTemplate}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Focusable="False"
+                                                  Template="{StaticResource PopupPageButtonTemplate}" />
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb MinHeight="18">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Grid Background="Transparent">
+                                                    <Border x:Name="Grip" Width="4" CornerRadius="2"
+                                                            Background="{DynamicResource TextMutedBrush}" Opacity="0.65" />
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Grip" Property="Opacity" Value="1" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Grip" Property="Opacity" Value="1" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="ComboBox">
+            <Setter Property="MaxDropDownHeight" Value="220" />
             <Setter Property="Height" Value="36" />
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="Padding" Value="12,7" />
@@ -110,7 +212,7 @@
                                               ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                               IsHitTestVisible="False" />
 
-                            <Popup AllowsTransparency="True"
+                            <Popup x:Name="PART_Popup" AllowsTransparency="True"
                                    Focusable="False"
                                    IsOpen="{TemplateBinding IsDropDownOpen}"
                                    Placement="Bottom"
@@ -123,7 +225,12 @@
                                         BorderThickness="1"
                                         CornerRadius="8">
                                     <ScrollViewer CanContentScroll="True"
-                                                  MaxHeight="220">
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                        <ScrollViewer.Resources>
+                                            <Style TargetType="ScrollBar" BasedOn="{StaticResource PopupScrollBarStyle}" />
+                                        </ScrollViewer.Resources>
                                         <ItemsPresenter />
                                     </ScrollViewer>
                                 </Border>
@@ -150,6 +257,36 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+        </Style>
+
+        <!-- Inline media actions share one surface and show a separate affordance only on hover or focus. -->
+        <Style x:Key="MediaActionButtonStyle" TargetType="Button">
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ActionSurface" Padding="{TemplateBinding Padding}" Background="Transparent" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ActionSurface" Property="Background" Value="{DynamicResource SurfaceBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ActionSurface" Property="Background" Value="{DynamicResource SurfaceBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
@@ -285,16 +422,9 @@
                         <ComboBoxItem Content="液态玻璃" Tag="liquid_glass" />
                     </ComboBox>
 
-                    <!--
-                    <TextBlock Text="提醒形象" Margin="0,16,0,8" FontWeight="SemiBold" />
-                    <ComboBox x:Name="ReminderCharacterBox">
-                        <ComboBoxItem Content="小猫" Tag="cat" />
-                        <ComboBoxItem Content="小狗" Tag="dog" />
-                    </ComboBox>
-                    -->
-
                     <TextBlock Text="背景模糊强度" Margin="0,18,0,8" FontWeight="SemiBold" />
                     <Slider x:Name="OverlayOpacitySlider"
+                            Style="{StaticResource SettingsSliderStyle}"
                             Minimum="0"
                             Maximum="1"
                             TickFrequency="0.05"
@@ -314,7 +444,69 @@
                                    Foreground="{DynamicResource TextMutedBrush}" />
                     </Grid>
 
-                    <CheckBox x:Name="TrayAnimationBox" Content="启用托盘提醒动画" />
+                    <!-- Overlay media is edited separately from the tray animation. -->
+                    <StackPanel x:Name="MediaSettingsPanel" Margin="0,16,0,0">
+                        <!-- Keep the tooltip icon beside the label so it reads as help for this field. -->
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="全屏提醒素材" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border x:Name="MediaInfoIcon" Margin="6,0,0,0" Width="17" Height="17" CornerRadius="9"
+                                    Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource InputBorderBrush}"
+                                    BorderThickness="1" Cursor="Help" Focusable="True"
+                                    AutomationProperties.Name="素材格式和大小限制"
+                                    ToolTipService.InitialShowDelay="150" ToolTipService.ShowsToolTipOnKeyboardFocus="True">
+                                <Border.ToolTip>
+                                    <ToolTip Placement="Top" Padding="10,7" Background="{DynamicResource SurfaceBrush}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource InputBorderBrush}">
+                                        <StackPanel>
+                                            <TextBlock Text="PNG、JPG、GIF · 最大 10 MB" />
+                                            <TextBlock Text="MP4 · 最大 50 MB，最长 30 秒" Margin="0,4,0,0" />
+                                            <TextBlock Text="图片和视频的宽、高均不超过 4096 像素" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </ToolTip>
+                                </Border.ToolTip>
+                                <TextBlock Text="i" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <Border Margin="0,7,0,0" Padding="8,3,3,3" CornerRadius="6" Background="{DynamicResource SurfaceAltBrush}"
+                                BorderBrush="{DynamicResource InputBorderBrush}" BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="MediaFileText" Margin="0,0,4,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Content="导入" AutomationProperties.Name="导入素材" Click="OnImportMediaClick"
+                                            Style="{StaticResource MediaActionButtonStyle}" Foreground="{DynamicResource AccentBrush}" />
+                                    <!-- The same preview opens the built-in character when there is no custom media. -->
+                                    <Button Content="预览" Click="OnPreviewMediaClick"
+                                            Style="{StaticResource MediaActionButtonStyle}" />
+                                    <Button x:Name="ResetMediaButton" Content="还原" AutomationProperties.Name="使用默认形象"
+                                            ToolTip="使用默认形象" Click="OnResetMediaClick" Style="{StaticResource MediaActionButtonStyle}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Grid Margin="0,10,0,4">
+                            <TextBlock Text="显示大小" FontWeight="SemiBold" />
+                            <TextBlock x:Name="MediaSizeText" HorizontalAlignment="Right" />
+                        </Grid>
+                        <Slider x:Name="MediaSizeSlider" Minimum="25" Maximum="75" Value="55" Style="{StaticResource SettingsSliderStyle}"
+                                TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="OnMediaSizeChanged" />
+                        <!-- Show all nine entries when space allows, while retaining scrolling near screen edges. -->
+                        <ComboBox x:Name="MediaEntranceBox" Margin="0,8,0,0" MaxDropDownHeight="278" AutomationProperties.Name="素材入场方向">
+                            <ComboBoxItem Content="从中心放大" Tag="{x:Static models:ReminderMediaEntrance.Center}" />
+                            <ComboBoxItem Content="从上方入场" Tag="{x:Static models:ReminderMediaEntrance.Top}" />
+                            <ComboBoxItem Content="从下方入场" Tag="{x:Static models:ReminderMediaEntrance.Bottom}" />
+                            <ComboBoxItem Content="从左侧入场" Tag="{x:Static models:ReminderMediaEntrance.Left}" />
+                            <ComboBoxItem Content="从右侧入场" Tag="{x:Static models:ReminderMediaEntrance.Right}" />
+                            <ComboBoxItem Content="从左上角入场" Tag="{x:Static models:ReminderMediaEntrance.TopLeft}" />
+                            <ComboBoxItem Content="从左下角入场" Tag="{x:Static models:ReminderMediaEntrance.BottomLeft}" />
+                            <ComboBoxItem Content="从右上角入场" Tag="{x:Static models:ReminderMediaEntrance.TopRight}" />
+                            <ComboBoxItem Content="从右下角入场" Tag="{x:Static models:ReminderMediaEntrance.BottomRight}" />
+                        </ComboBox>
+                    </StackPanel>
                 </StackPanel>
 
                 <Border Grid.Column="3"
@@ -323,10 +515,12 @@
 
                 <StackPanel Grid.Column="4">
                     <TextBlock Text="系统行为" FontSize="18" FontWeight="SemiBold" />
-                    <CheckBox x:Name="LaunchAtStartupBox" Content="开机自启动" Margin="0,16,0,24" />
+                    <CheckBox x:Name="LaunchAtStartupBox" Content="开机自启动" Margin="0,16,0,0" />
+                    <!-- Group tray behavior with system settings because it applies independently of full-screen media. -->
+                    <CheckBox x:Name="TrayAnimationBox" Content="启用托盘提醒动画" Margin="0,10,0,24" />
 
                     <TextBlock Text="隐私与数据" FontSize="18" FontWeight="SemiBold" />
-                    <TextBlock Text="只统计软件级使用时长，数据保存在本机 AppData。"
+                    <TextBlock Text="只统计软件级使用时长，数据保存在本机。"
                                Margin="0,7,0,10"
                                TextWrapping="Wrap"
                                FontSize="13"

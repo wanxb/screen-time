@@ -1,8 +1,11 @@
 ﻿namespace ScreenTime.Core;
 
-public sealed class IdleDetector
+internal sealed class IdleDetector
 {
-    public TimeSpan GetIdleTime()
+    // Match the uptime clock used by LASTINPUTINFO and include time spent asleep.
+    public static long Now => NativeMethods.GetTickCount64();
+
+    public long? GetLastInputAt(long now)
     {
         var info = new NativeMethods.LastInputInfo
         {
@@ -11,15 +14,11 @@ public sealed class IdleDetector
 
         if (!NativeMethods.GetLastInputInfo(ref info))
         {
-            return TimeSpan.Zero;
+            return null;
         }
 
-        var elapsedMilliseconds = NativeMethods.GetTickCount() - info.DwTime;
-        return TimeSpan.FromMilliseconds(elapsedMilliseconds);
-    }
-
-    public bool IsActive(int idleThresholdSeconds)
-    {
-        return GetIdleTime() < TimeSpan.FromSeconds(idleThresholdSeconds);
+        // The native input timestamp wraps at 32 bits. Reject samples taken after the supplied poll time.
+        var elapsedMilliseconds = unchecked((uint)now - info.DwTime);
+        return elapsedMilliseconds <= now ? now - elapsedMilliseconds : null;
     }
 }

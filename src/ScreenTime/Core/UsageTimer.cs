@@ -1,90 +1,131 @@
-﻿using System.Windows.Threading;
+using System.Windows.Threading;
 using ScreenTime.Models;
 using ScreenTime.Services;
 using ScreenTime.Storage;
 
 namespace ScreenTime.Core;
 
+/// <summary>Connects the session timeline to Windows input and settles application samples by their original date and category.</summary>
 public sealed class UsageTimer : IDisposable
 {
     private readonly UserSettings _settings;
-    private DailyUsage _todayUsage;
     private readonly UsageStore _usageStore;
     private readonly AppCategoryClassifier _appCategoryClassifier;
-    private readonly IdleDetector _idleDetector = new();
-    private readonly ForegroundAppTracker _foregroundAppTracker = new();
+    private readonly Func<long> _uptime;
+    private readonly Func<long, long?> _readInput;
+    private readonly Func<ForegroundAppInfo?> _readForeground;
+    private readonly Func<DateTimeOffset> _wallClock;
+    private readonly UsageSession _session = new();
     private readonly DispatcherTimer _timer;
-    private bool _isSaving;
-    private bool _wasActive;
-    private DateTimeOffset _nextSaveAt;
-    private string _lastAppId = string.Empty;
-    private string _lastActiveAppId = string.Empty;
-    private AppCategory _lastActiveCategory = AppCategory.Other;
-    private bool _isPaused;
+    private readonly Queue<UsageSample> _unconfirmed = new();
+    private readonly Dictionary<DateOnly, DailyUsage> _pastDaysToSave = new();
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private DailyUsage _todayUsage;
+    private DailyUsage? _reminderDay;
+    private long _nextSaveAt;
+    private long? _lastStatisticsInput;
     private bool _isTicking;
+    private bool _stopping;
 
-    public UsageTimer(
-        UserSettings settings,
-        DailyUsage todayUsage,
-        UsageStore usageStore,
+    public UsageTimer(UserSettings settings, DailyUsage todayUsage, UsageStore usageStore,
         AppCategoryClassifier appCategoryClassifier)
+        : this(settings, todayUsage, usageStore, appCategoryClassifier, () => IdleDetector.Now,
+            new IdleDetector().GetLastInputAt, new ForegroundAppTracker().GetCurrent, () => DateTimeOffset.Now)
+    {
+    }
+
+    // Separate uptime from the local calendar so midnight and clock corrections can be replayed deterministically.
+    internal UsageTimer(UserSettings settings, DailyUsage todayUsage, UsageStore usageStore,
+        AppCategoryClassifier appCategoryClassifier, Func<long> uptime, Func<long, long?> readInput,
+        Func<ForegroundAppInfo?> readForeground, Func<DateTimeOffset> wallClock)
     {
         _settings = settings;
         _todayUsage = todayUsage;
         _usageStore = usageStore;
         _appCategoryClassifier = appCategoryClassifier;
-        _timer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(1)
-        };
+        _uptime = uptime;
+        _readInput = readInput;
+        _readForeground = readForeground;
+        _wallClock = wallClock;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += OnTick;
     }
 
     public event EventHandler<UsageSnapshot>? SnapshotUpdated;
 
-    public bool IsPaused => _isPaused;
-
+    public bool IsPaused => _session.Blocks.HasFlag(UsageBlock.Paused);
     public DailyUsage TodayUsage => _todayUsage;
+    private long BreakLength => Math.Max(1L, _settings.BreakDurationMinutes) * 60_000;
+    private long IdleLimit => Math.Max(1L, _settings.IdleThresholdSeconds) * 1000;
+    private long ReminderInterval => Math.Max(1L, _settings.ReminderIntervalMinutes) * 60_000;
 
     public void Start()
     {
-        _nextSaveAt = AlignToNextFiveMinute(DateTimeOffset.Now);
+        _nextSaveAt = _uptime() + SaveIntervalMilliseconds;
         _timer.Start();
+        // The old daily counter is a historical aggregate with no reliable session end time.
+        _todayUsage.ContinuousActiveSeconds = 0;
     }
 
     public async Task StopAsync()
     {
+        _stopping = true;
         _timer.Stop();
+        ObserveInput(_uptime());
         await SaveAsync();
     }
 
-    public void Pause()
+    public void Pause() => SetBlock(UsageBlock.Paused, true);
+    public void Resume() => SetBlock(UsageBlock.Paused, false);
+
+    internal void SetBlock(UsageBlock block, bool enabled)
     {
-        _isPaused = true;
-        _lastAppId = string.Empty;
+        if (_stopping || _session.Blocks.HasFlag(block) == enabled)
+        {
+            return;
+        }
+
+        var now = _uptime();
+        if (enabled)
+        {
+            ObserveInput(now);
+            _unconfirmed.Clear();
+        }
+        _session.SetBlock(now, block, enabled, BreakLength);
+        if (block == UsageBlock.Reminder)
+        {
+            // An open overlay can settle a reminder after midnight or a wall-clock correction.
+            _reminderDay = enabled ? _todayUsage : null;
+        }
     }
 
-    public void Resume()
+    internal async Task EndReminderAsync(ReminderDueEventArgs reminder, DateTimeOffset triggeredAt, string action)
     {
-        _isPaused = false;
-    }
+        var now = _uptime();
+        SetBlock(UsageBlock.Reminder, false);
+        if (action is "closed" or "overlay_error")
+        {
+            // Dismissing a reminder preserves elapsed use and gives the user a minute before another interruption.
+            _session.DelayReminder(now + 60_000);
+        }
 
-    public async Task ResetContinuousAsync(string reminderAction)
-    {
-        _todayUsage.Reminders.Add(new ReminderEvent
+        reminder.Usage.Reminders.Add(new ReminderEvent
         {
             Type = "break",
-            TriggeredAt = DateTimeOffset.Now,
-            ContinuousActiveSeconds = _todayUsage.ContinuousActiveSeconds,
-            Action = reminderAction
+            TriggeredAt = triggeredAt,
+            ContinuousActiveSeconds = reminder.ContinuousActiveSeconds,
+            Action = action
         });
-        _todayUsage.ContinuousActiveSeconds = 0;
+        if (reminder.Usage != _todayUsage)
+        {
+            _pastDaysToSave[reminder.Usage.Date] = reminder.Usage;
+        }
         await SaveAsync();
     }
 
     private async void OnTick(object? sender, EventArgs e)
     {
-        if (_isTicking)
+        if (_isTicking || _stopping)
         {
             return;
         }
@@ -104,197 +145,176 @@ public sealed class UsageTimer : IDisposable
         }
     }
 
-    private async Task TickAsync()
+    internal async Task TickAsync()
     {
-        var now = DateTimeOffset.Now;
-
-        // 跨天切换：保存昨天数据、加载今天数据
-        var today = DateOnly.FromDateTime(now.LocalDateTime);
-        if (today != _todayUsage.Date)
+        var time = _wallClock();
+        var date = DateOnly.FromDateTime(time.DateTime);
+        if (date != _todayUsage.Date)
         {
-            await SaveAsync();
-            _todayUsage = await _usageStore.LoadTodayAsync();
-            _lastAppId = string.Empty;
-            _lastActiveAppId = string.Empty;
-            _wasActive = false;
-            _nextSaveAt = AlignToNextFiveMinute(now);
-        }
-
-        var idleTime = _idleDetector.GetIdleTime();
-        var isActive = idleTime < TimeSpan.FromSeconds(_settings.IdleThresholdSeconds);
-        var currentApp = isActive ? _foregroundAppTracker.GetCurrent() : null;
-        var shouldSave = false;
-
-        if (_isPaused)
-        {
-            isActive = false;
-            currentApp = null;
-        }
-        else if (isActive && currentApp is not null)
-        {
-            var appId = currentApp.AppId;
-
-            if (!_todayUsage.Apps.TryGetValue(appId, out var usage))
+            await ChangeDayAsync(date);
+            time = _wallClock();
+            if (_stopping || DateOnly.FromDateTime(time.DateTime) != _todayUsage.Date)
             {
-                usage = new AppUsage
-                {
-                    Name = currentApp.Name,
-                    ProcessName = currentApp.ProcessName,
-                    ExecutablePath = currentApp.ExecutablePath,
-                    Category = _appCategoryClassifier.Classify(currentApp),
-                    FirstUsedAt = now,
-                    IconCacheKey = currentApp.ProcessName
-                };
-                _todayUsage.Apps[appId] = usage;
+                return;
             }
-
-            usage.Name = currentApp.Name;
-            usage.ProcessName = currentApp.ProcessName;
-            usage.ExecutablePath = currentApp.ExecutablePath;
-            usage.Category = _appCategoryClassifier.Classify(currentApp);
-            usage.ActiveSeconds++;
-            usage.LastUsedAt = now;
-            _todayUsage.TotalActiveSeconds++;
-            _todayUsage.ContinuousActiveSeconds++;
-            AddHourlyCategorySecond(now.Hour, usage.Category);
-
-            _lastAppId = appId;
-            _lastActiveAppId = appId;
-            _lastActiveCategory = usage.Category;
         }
-        else if (_wasActive)
+
+        var now = _uptime();
+        var input = ObserveInput(now);
+        var progress = _session.GetProgress(now, ReminderInterval, input.HasValue);
+        var currentApp = progress.IsActive ? _readForeground() : null;
+        if (currentApp is not null)
         {
-            RewindIdleTail();
-            _lastAppId = string.Empty;
-            _lastActiveAppId = string.Empty;
+            // Usage between inputs is provisional. Store the actual app and hour so idle time never gets subtracted from the wrong bucket.
+            var sample = new UsageSample(_todayUsage, currentApp, _appCategoryClassifier.Classify(currentApp), time, now);
+            if (input >= now)
+            {
+                RecordSample(sample);
+            }
+            else
+            {
+                _unconfirmed.Enqueue(sample);
+            }
         }
 
-        _wasActive = isActive;
-        if (now >= _nextSaveAt)
-        {
-            shouldSave = true;
-            _nextSaveAt = AlignToNextFiveMinute(now);
-        }
-
+        _todayUsage.ContinuousActiveSeconds = progress.UsedSeconds;
         SnapshotUpdated?.Invoke(this, new UsageSnapshot
         {
             TodayUsage = _todayUsage,
             CurrentApp = currentApp,
-            IsActive = isActive,
-            IsPaused = _isPaused,
-            IdleTime = idleTime
+            IsActive = progress.IsActive,
+            IsPaused = IsPaused,
+            IsOnBreak = _session.IsResting(now, BreakLength),
+            IdleTime = input is long lastInput ? TimeSpan.FromMilliseconds(now - lastInput) : TimeSpan.Zero,
+            RemainingSeconds = progress.RemainingSeconds,
+            CanRemind = progress.CanRemind,
+            UpdatedAt = time
         });
 
-        if (shouldSave)
+        if (now >= _nextSaveAt || _pastDaysToSave.Count > 0)
         {
             await SaveAsync();
+            _nextSaveAt = now + SaveIntervalMilliseconds;
         }
     }
 
-    private void AddHourlyCategorySecond(int hour, AppCategory category)
+    private const long SaveIntervalMilliseconds = 5 * 60_000;
+
+    private async Task ChangeDayAsync(DateOnly date)
     {
-        if (!_todayUsage.HourlyCategorySeconds.TryGetValue(hour, out var categorySeconds))
+        await _saveGate.WaitAsync();
+        try
+        {
+            if (_stopping)
+            {
+                return;
+            }
+
+            // A previously saved day can still be referenced by pending work. Reuse it if the clock returns to it.
+            var pendingDay = _pastDaysToSave.GetValueOrDefault(date)
+                ?? _unconfirmed.FirstOrDefault(sample => sample.Day.Date == date)?.Day
+                ?? (_reminderDay?.Date == date ? _reminderDay : null);
+            var nextDay = pendingDay ?? await _usageStore.LoadAsync(date);
+            if (!_stopping)
+            {
+                _pastDaysToSave[_todayUsage.Date] = _todayUsage;
+                _todayUsage = nextDay;
+                _pastDaysToSave.Remove(date);
+            }
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
+    }
+
+    private long? ObserveInput(long now)
+    {
+        var input = _readInput(now);
+        _session.Observe(now, input, IdleLimit, BreakLength);
+        if (_session.Blocks != UsageBlock.None)
+        {
+            // Input at the lock screen, through the overlay, or while paused cannot confirm app samples.
+            return input;
+        }
+
+        if (input is long lastInput && (_lastStatisticsInput is null || lastInput > _lastStatisticsInput))
+        {
+            if (_lastStatisticsInput is long previous && lastInput - previous >= IdleLimit)
+            {
+                _unconfirmed.Clear();
+            }
+            while (_unconfirmed.TryPeek(out var sample) && sample.Uptime <= lastInput)
+            {
+                RecordSample(_unconfirmed.Dequeue());
+            }
+            _lastStatisticsInput = lastInput;
+        }
+
+        if (!_session.GetProgress(now, ReminderInterval, input.HasValue).IsActive)
+        {
+            _unconfirmed.Clear();
+        }
+        return input;
+    }
+
+    private void RecordSample(UsageSample sample)
+    {
+        var (day, app, category, time, _) = sample;
+        if (!day.Apps.TryGetValue(app.AppId, out var usage))
+        {
+            usage = new AppUsage { FirstUsedAt = time, IconCacheKey = app.ProcessName };
+            day.Apps[app.AppId] = usage;
+        }
+
+        usage.Name = app.Name;
+        usage.ProcessName = app.ProcessName;
+        usage.ExecutablePath = app.ExecutablePath;
+        usage.Category = category;
+        usage.LastUsedAt = time;
+        usage.ActiveSeconds++;
+        day.TotalActiveSeconds++;
+
+        if (!day.HourlyCategorySeconds.TryGetValue(time.Hour, out var categorySeconds))
         {
             categorySeconds = [];
-            _todayUsage.HourlyCategorySeconds[hour] = categorySeconds;
+            day.HourlyCategorySeconds[time.Hour] = categorySeconds;
         }
-
         categorySeconds.TryGetValue(category, out var seconds);
         categorySeconds[category] = seconds + 1;
-    }
 
-    private void RewindIdleTail()
-    {
-        if (string.IsNullOrWhiteSpace(_lastActiveAppId)
-            || !_todayUsage.Apps.TryGetValue(_lastActiveAppId, out var usage))
+        if (day != _todayUsage)
         {
-            return;
-        }
-
-        var rewindSeconds = Math.Min(_settings.IdleThresholdSeconds, usage.ActiveSeconds);
-        rewindSeconds = Math.Min(rewindSeconds, _todayUsage.TotalActiveSeconds);
-        rewindSeconds = Math.Min(rewindSeconds, _todayUsage.ContinuousActiveSeconds);
-        if (rewindSeconds <= 0)
-        {
-            return;
-        }
-
-        usage.ActiveSeconds -= rewindSeconds;
-        var correctedLastUsedAt = usage.LastUsedAt.AddSeconds(-rewindSeconds);
-        usage.LastUsedAt = correctedLastUsedAt < usage.FirstUsedAt ? usage.FirstUsedAt : correctedLastUsedAt;
-        _todayUsage.TotalActiveSeconds -= rewindSeconds;
-        _todayUsage.ContinuousActiveSeconds -= rewindSeconds;
-        RemoveHourlyCategorySeconds(DateTimeOffset.Now, rewindSeconds, _lastActiveCategory);
-    }
-
-    private void RemoveHourlyCategorySeconds(DateTimeOffset endAt, int seconds, AppCategory category)
-    {
-        var remaining = seconds;
-        var segmentEnd = endAt.LocalDateTime;
-
-        while (remaining > 0)
-        {
-            var hourStart = new DateTime(
-                segmentEnd.Year,
-                segmentEnd.Month,
-                segmentEnd.Day,
-                segmentEnd.Hour,
-                0,
-                0);
-            var secondsInHour = (int)Math.Ceiling((segmentEnd - hourStart).TotalSeconds);
-            if (secondsInHour <= 0)
-            {
-                segmentEnd = hourStart.AddTicks(-1);
-                continue;
-            }
-
-            var take = Math.Min(remaining, secondsInHour);
-            if (_todayUsage.HourlyCategorySeconds.TryGetValue(segmentEnd.Hour, out var categorySeconds)
-                && categorySeconds.TryGetValue(category, out var existing))
-            {
-                var updated = Math.Max(0, existing - take);
-                if (updated == 0)
-                {
-                    categorySeconds.Remove(category);
-                }
-                else
-                {
-                    categorySeconds[category] = updated;
-                }
-            }
-
-            remaining -= take;
-            segmentEnd = hourStart;
+            _pastDaysToSave[day.Date] = day;
         }
     }
 
     private async Task SaveAsync()
     {
-        if (_isSaving)
-        {
-            return;
-        }
-
+        await _saveGate.WaitAsync();
         try
         {
-            _isSaving = true;
+            // Snapshot the writes on the dispatcher. Later changes to an older day can queue another save.
+            var pastDays = _pastDaysToSave.Values.ToArray();
+            foreach (var day in pastDays)
+            {
+                _pastDaysToSave.Remove(day.Date);
+                try
+                {
+                    await _usageStore.SaveAsync(day);
+                }
+                catch
+                {
+                    _pastDaysToSave.TryAdd(day.Date, day);
+                    throw;
+                }
+            }
             await _usageStore.SaveAsync(_todayUsage);
         }
         finally
         {
-            _isSaving = false;
+            _saveGate.Release();
         }
-    }
-
-    private static DateTimeOffset AlignToNextFiveMinute(DateTimeOffset now)
-    {
-        var minuteOfHour = now.Minute;
-        var next = (minuteOfHour / 5 + 1) * 5;
-        if (next >= 60)
-        {
-            return new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, 0, 0, now.Offset).AddHours(1);
-        }
-        return new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, next, 0, now.Offset);
     }
 
     public void Dispose()
@@ -302,4 +322,7 @@ public sealed class UsageTimer : IDisposable
         _timer.Tick -= OnTick;
         _timer.Stop();
     }
+
+    private sealed record UsageSample(DailyUsage Day, ForegroundAppInfo App, AppCategory Category,
+        DateTimeOffset Time, long Uptime);
 }
