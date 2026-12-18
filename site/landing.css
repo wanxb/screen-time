@@ -92,7 +92,7 @@ nav a:hover, .text-link:hover { text-decoration: underline; }
   isolation: isolate;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  background: #78838e url("reminder-desktop.webp") center / cover no-repeat;
+  background: #78838e url("reminder-lake.webp") center / cover no-repeat;
   border-radius: 8px;
 }
 .reminder-desktop .reminder-media {
@@ -184,20 +184,24 @@ nav a:hover, .text-link:hover { text-decoration: underline; }
   border-radius: .3cqw;
   background: linear-gradient(#e8ab35 26%, #f5c14c 26%);
 }
-/* The cutout is the foreground of the reminder, so the desktop stays visible around it. */
+/* Align cropped bodies to the screen edge while keeping the face and paws in view. */
 .reminder-desktop .reminder-cutout {
-  top: 7%;
-  left: 54%;
-  width: 78%;
-  height: 82%;
+  top: auto;
+  bottom: 8.8%;
+  left: 0;
+  width: 90%;
+  height: 76%;
+  transform: none;
+  object-position: left bottom;
 }
 .reminder-desktop .reminder-cutout[hidden] { display: none; }
-/* Place the portrait's crop behind the taskbar so its lower edge stays out of view. */
-.reminder-desktop .reminder-portrait {
-  top: auto;
-  bottom: 0;
-  height: 96%;
-  object-position: center bottom;
+.example-card-resting .reminder-cutout { width: 91%; height: 66%; }
+.example-card-stretched .reminder-cutout { width: 96%; height: 72%; }
+/* Hide the portrait's lower crop behind the taskbar and its side crop at the right edge. */
+.example-card-smiling .reminder-cutout {
+  bottom: 6.6%;
+  width: 100%;
+  transform: scaleX(-1);
 }
 /* The canvas displays the decoded cutout. Keep the packed color and alpha frames out of view. */
 .reminder-video-source {
@@ -209,11 +213,11 @@ nav a:hover, .text-link:hover { text-decoration: underline; }
   opacity: 0;
   pointer-events: none;
 }
-/* Put the sound toggle above the taskbar, in reach on narrow cards. */
+/* Keep the sound toggle clear of the cutout and taskbar on narrow cards. */
 .reminder-sound {
   position: absolute;
+  top: 6.75%;
   right: 3cqw;
-  bottom: 8cqw;
   min-height: 30px;
   padding: 4px 8px;
   border: 1px solid #ffffff80;

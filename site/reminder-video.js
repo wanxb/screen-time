@@ -34,7 +34,8 @@ for (const preview of document.querySelectorAll("[data-reminder-video]")) {
         cutout.data[target + 1] = data[source + 1];
         cutout.data[target + 2] = data[source + 2];
         const opacity = data[source + stride];
-        cutout.data[target + 3] = opacity < 8 ? 0 : opacity;
+        // H.264 can nudge near-white matte pixels below 255. Restore an opaque coat while retaining soft fur edges.
+        cutout.data[target + 3] = opacity < 8 ? 0 : opacity >= 235 ? 255 : opacity;
       }
     }
     context.putImageData(cutout, 0, 0);
