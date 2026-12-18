@@ -184,6 +184,23 @@ nav a:hover, .text-link:hover { text-decoration: underline; }
   border-radius: .3cqw;
   background: linear-gradient(#e8ab35 26%, #f5c14c 26%);
 }
+/* Put the sound toggle above the taskbar, in reach on narrow cards. */
+[data-reminder-video] video { pointer-events: none; }
+.reminder-sound {
+  position: absolute;
+  right: 3cqw;
+  bottom: 8cqw;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid #ffffff80;
+  border-radius: 6px;
+  background: #18271fe8;
+  color: #fff;
+  font: 650 .75rem/1.25 var(--sans);
+  cursor: pointer;
+}
+.reminder-sound[aria-pressed="true"] { background: var(--panel); color: var(--ink); }
+.reminder-sound:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .example-card figcaption { padding: 10px 3px 2px; color: var(--muted); font-size: .78rem; }
 .example-card h4 { margin: 0 0 4px; color: var(--ink); font-size: 1rem; }
 .example-card h4 span { margin-left: .5em; color: var(--muted); font-size: .78rem; font-weight: 500; }

@@ -7,8 +7,9 @@
   <meta name="theme-color" content="#f7f7ef">
   <title>屏幕时间 · Windows 使用统计与休息提醒</title>
   <link rel="icon" href="site/icon.png">
-  <link rel="stylesheet" href="site/landing.css?v=desktop-reminders">
+  <link rel="stylesheet" href="site/landing.css?v=reminder-sound">
   <script defer src="site/releases.js"></script>
+  <script defer src="site/reminder-video.js"></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">跳到正文</a>
@@ -116,14 +117,14 @@
             </figcaption>
           </figure>
           <figure class="example-card">
-            <div class="reminder-desktop">
-              <!-- Native controls let visitors choose when motion starts and stops. -->
-              <video class="reminder-media" width="960" height="600" controls muted playsinline preload="none" poster="site/examples/robot-wave.webp" aria-label="播放小机器人挥手动画">
-                <source src="site/examples/robot-wave.mp4" type="video/mp4">
-                <a href="site/examples/robot-wave.mp4">打开短视频</a>
+            <div class="reminder-desktop" data-reminder-video>
+              <!-- Keep playback inline and leave the sound button as the only media control. -->
+              <video class="reminder-media" width="960" height="600" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" poster="site/examples/robot-wave.webp" aria-label="小机器人挥手动画">
+                <source src="site/examples/robot-wave.mp4?v=sound" type="video/mp4">
               </video>
               <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
               <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
+              <button class="reminder-sound" type="button" aria-label="小机器人动画声音" aria-pressed="false" hidden>声音关闭</button>
             </div>
             <figcaption>
               <h4>小机器人挥手 <span>短视频</span></h4>
