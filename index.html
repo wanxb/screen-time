@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f7f7ef">
   <title>屏幕时间 · Windows 使用统计与休息提醒</title>
   <link rel="icon" href="site/icon.png">
-  <link rel="stylesheet" href="site/landing.css?v=golden-lake">
+  <link rel="stylesheet" href="site/landing.css?v=silent-reminders">
   <script defer src="site/releases.js"></script>
-  <script defer src="site/reminder-video.js?v=opaque-alpha"></script>
+  <script defer src="site/reminder-video.js?v=silent-reminders"></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">跳到正文</a>
@@ -31,7 +31,7 @@
         <p class="hero-lead">看清电脑用了多久，<br class="desktop-break">到点就休息一下。</p>
         <p class="hero-description">按应用统计每天和每周的使用时长。连续使用到设定时间，屏幕上会出现休息倒计时。</p>
         <a class="button button-primary" data-download href="https://github.com/wanxb/screen-time/releases/latest/download/ScreenTime-win-x64.zip">下载 Windows 版 <span aria-hidden="true">↓</span></a>
-        <a class="text-link release-link" data-release href="https://github.com/wanxb/screen-time/releases/latest"><span data-version>v0.1.8</span> 更新日志 <span aria-hidden="true">↗</span></a>
+        <a class="text-link release-link" data-release href="https://github.com/wanxb/screen-time/releases/latest"><span data-version>v0.1.9</span> 更新日志 <span aria-hidden="true">↗</span></a>
         <p class="platform">Windows x64 · ZIP 便携版</p>
       </div>
       <figure class="hero-art">
@@ -99,12 +99,12 @@
               <!-- The matching poster keeps the transparent silhouette visible while autoplay starts. -->
               <img class="reminder-media reminder-cutout" src="site/examples/golden-resting.webp" width="594" height="186" alt="贴地趴睡的金毛" loading="lazy">
               <canvas class="reminder-media reminder-cutout" width="594" height="186" role="img" aria-label="贴地趴睡的金毛短片" hidden></canvas>
+              <!-- Ship a video-only clip so the sample stays silent even when opened directly. -->
               <video class="reminder-video-source" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" aria-hidden="true">
-                <source src="site/examples/golden-resting.mp4" type="video/mp4">
+                <source src="site/examples/golden-resting-silent.mp4" type="video/mp4">
               </video>
               <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
               <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <button class="reminder-sound" type="button" aria-label="金毛短视频声音" aria-pressed="false" hidden>声音关闭</button>
             </div>
             <figcaption>
               <h4>贴地趴睡 <span>短视频</span></h4>
@@ -167,7 +167,7 @@
       <div>
         <h2 id="download-title">下载屏幕时间</h2>
         <p>解压 ZIP 后运行 <code>ScreenTime.exe</code>。压缩包已包含 .NET 运行环境，全屏提醒使用 Microsoft Edge WebView2。</p>
-        <p class="download-meta"><span data-version>v0.1.8</span> · Windows x64 · <a data-release href="https://github.com/wanxb/screen-time/releases/latest">发布说明</a></p>
+        <p class="download-meta"><span data-version>v0.1.9</span> · Windows x64 · <a data-release href="https://github.com/wanxb/screen-time/releases/latest">发布说明</a></p>
       </div>
       <a class="button button-primary" data-download href="https://github.com/wanxb/screen-time/releases/latest/download/ScreenTime-win-x64.zip">下载 Windows 版 <span aria-hidden="true">↓</span></a>
     </section>

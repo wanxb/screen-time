@@ -124,6 +124,8 @@ public partial class ReminderOverlayWindow : Window
             return;
         }
         ReminderWebView.DefaultBackgroundColor = DrawingColor.Transparent;
+        // Mute the shared reminder host before navigation, even if an imported clip contains an audio track.
+        ReminderWebView.CoreWebView2.IsMuted = true;
         ReminderWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
         ReminderWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
         ReminderWebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;

@@ -1,6 +1,5 @@
 for (const preview of document.querySelectorAll("[data-reminder-video]")) {
   const video = preview.querySelector("video");
-  const sound = preview.querySelector("button");
   const output = preview.querySelector("canvas");
   const poster = preview.querySelector("img");
   const context = output.getContext("2d");
@@ -59,30 +58,16 @@ for (const preview of document.querySelectorAll("[data-reminder-video]")) {
   video.addEventListener("error", () => {
     output.hidden = true;
     poster.hidden = false;
-    sound.hidden = true;
-  });
-  sound.hidden = false;
-
-  video.addEventListener("volumechange", () => {
-    sound.setAttribute("aria-pressed", String(!video.muted));
-    sound.textContent = video.muted ? "声音关闭" : "声音开启";
-  });
-
-  sound.addEventListener("click", () => {
-    video.muted = !video.muted;
-    // Use the same user gesture to recover if the browser blocked autoplay.
-    if (!video.muted) video.play().catch(() => { video.muted = true; });
   });
 
   let visible = false;
   function updatePlayback() {
+    // Decode animation frames only while the example is visible to the reader.
     if (visible && !document.hidden) {
       video.play().catch(() => {
         // Keep the poster available when autoplay is blocked or the clip is unavailable.
       });
     } else {
-      // Each return to the preview starts silently, even if sound was enabled earlier.
-      video.muted = true;
       video.pause();
     }
   }
