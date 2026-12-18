@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f7f7ef">
   <title>屏幕时间 · Windows 使用统计与休息提醒</title>
   <link rel="icon" href="site/icon.png">
-  <link rel="stylesheet" href="site/landing.css?v=reminder-sound">
+  <link rel="stylesheet" href="site/landing.css?v=reminder-cutouts">
   <script defer src="site/releases.js"></script>
-  <script defer src="site/reminder-video.js"></script>
+  <script defer src="site/reminder-video.js?v=alpha"></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">跳到正文</a>
@@ -92,45 +92,45 @@
       </div>
       <section class="shell example-gallery" id="reminder-examples" aria-labelledby="example-title">
         <h3 id="example-title">自定义提醒示例</h3>
-        <!-- Use the same desktop framing for the two photos and the live-action clip. -->
+        <!-- Match the built-in cat by placing each transparent animal over the desktop. -->
         <div class="example-grid">
           <figure class="example-card">
             <div class="reminder-desktop">
-              <img class="reminder-media" src="site/examples/lop-rabbit.webp" width="960" height="600" alt="一只白色垂耳兔坐在阳光照到的草地上" loading="lazy">
+              <img class="reminder-media reminder-cutout reminder-portrait" src="site/examples/doberman.webp" width="465" height="820" alt="耳朵竖起、侧头望向远处的杜宾犬" loading="lazy">
               <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
               <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
             </div>
             <figcaption>
-              <h4>草地上的垂耳兔 <span>图片</span></h4>
-              <a href="https://www.pexels.com/photo/10595503/">照片 · Olga Korotkova</a>
+              <h4>杜宾 <span>图片</span></h4>
+              <a href="https://www.pexels.com/photo/11497224/">照片来源 · Pexels</a>
             </figcaption>
           </figure>
           <figure class="example-card">
             <div class="reminder-desktop">
-              <img class="reminder-media" src="site/examples/sleeping-puppy.webp" width="960" height="600" alt="奶油色小狗闭着眼睛，靠着前爪熟睡" loading="lazy">
+              <img class="reminder-media reminder-cutout" src="site/examples/border-collie.webp" width="537" height="820" alt="黑白相间的边境牧羊犬" loading="lazy">
               <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
               <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
             </div>
             <figcaption>
-              <h4>睡着的小狗 <span>图片</span></h4>
-              <a href="https://www.pexels.com/photo/10361779/">照片 · BIEA</a>
+              <h4>边境牧羊犬 <span>图片</span></h4>
+              <a href="https://www.pexels.com/photo/15794775/">照片来源 · Pexels</a>
             </figcaption>
           </figure>
           <figure class="example-card">
             <div class="reminder-desktop" data-reminder-video>
-              <!-- Keep playback inline and leave the sound button as the only media control. -->
-              <video class="reminder-media" width="960" height="600" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" poster="site/examples/ducklings.webp" aria-label="小鸭在浅水里游动">
-                <source src="site/examples/ducklings.mp4" type="video/mp4">
+              <!-- The still cutout remains usable while the clip loads or if playback fails. -->
+              <img class="reminder-media reminder-cutout" src="site/examples/golden-retriever.webp" width="276" height="412" alt="坐着的金毛犬" loading="lazy">
+              <canvas class="reminder-media reminder-cutout" width="276" height="412" role="img" aria-label="金毛犬坐着转头的短视频" hidden></canvas>
+              <video class="reminder-video-source" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" aria-hidden="true">
+                <source src="site/examples/golden-retriever.mp4" type="video/mp4">
               </video>
               <div class="reminder-countdown" aria-label="休息倒计时示例，剩余 5 秒">00:05<span aria-hidden="true">×</span></div>
               <div class="reminder-taskbar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <button class="reminder-sound" type="button" aria-label="小鸭短视频声音" aria-pressed="false" hidden>声音关闭</button>
+              <button class="reminder-sound" type="button" aria-label="金毛短视频声音" aria-pressed="false" hidden>声音关闭</button>
             </div>
             <figcaption>
-              <h4>在水边玩的小鸭 <span>短视频</span></h4>
-              <a href="https://www.pexels.com/video/32644358/">视频 · Matěj Čerha</a>
-              <span aria-hidden="true"> · </span>
-              <a href="https://commons.wikimedia.org/wiki/File:Flowing-water-100019.ogg">水声 · CC0</a>
+              <h4>金毛巡回猎犬 <span>短视频</span></h4>
+              <a href="https://www.pexels.com/video/36040957/">视频来源 · Pexels</a>
             </figcaption>
           </figure>
         </div>
