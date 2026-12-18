@@ -10,11 +10,12 @@
 
 ## 预览
 
-![主界面预览](src/ScreenTime/Assets/preview_0.png)
+<!-- 与官网共用截图，避免界面更新后两处预览不一致。 -->
+![主界面预览](site/dashboard.webp)
 
-![设置界面预览](src/ScreenTime/Assets/preview_1.png)
+![设置界面预览](site/settings.webp)
 
-![提醒界面预览](src/ScreenTime/Assets/preview_2.png)
+[查看休息提醒与素材示例](https://time.bbing.xyz/#reminders)
 
 ![液态玻璃界面预览](src/ScreenTime/Assets/preview_3.png)
 
