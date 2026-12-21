@@ -101,13 +101,16 @@ public sealed class UsageTimer : IDisposable
 
     internal async Task EndReminderAsync(ReminderDueEventArgs reminder, DateTimeOffset triggeredAt, string action)
     {
-        var now = _uptime();
-        SetBlock(UsageBlock.Reminder, false);
-        if (action is "closed" or "overlay_error")
+        // A duplicate close must not end the next session or append the same reminder twice.
+        if (_stopping || !_session.Blocks.HasFlag(UsageBlock.Reminder))
         {
-            // Dismissing a reminder preserves elapsed use and gives the user a minute before another interruption.
-            _session.DelayReminder(now + 60_000);
+            return;
         }
+
+        var now = _uptime();
+        _session.EndReminder(now, BreakLength, retry: action == "overlay_error");
+        _reminderDay = null;
+        _todayUsage.ContinuousActiveSeconds = _session.GetProgress(now, ReminderInterval, inputAvailable: false).UsedSeconds;
 
         reminder.Usage.Reminders.Add(new ReminderEvent
         {

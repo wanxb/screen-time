@@ -17,6 +17,7 @@ internal readonly record struct SessionProgress(int UsedSeconds, int RemainingSe
 internal sealed class UsageSession
 {
     private const int RecentInputMilliseconds = 2000;
+    private const int ReminderRetryMilliseconds = 60_000;
     private long _used;
     private long? _activeSince;
     private long? _awaySince;
@@ -86,7 +87,23 @@ internal sealed class UsageSession
         Blocks = next;
     }
 
-    public void DelayReminder(long until) => _remindAfter = until;
+    public void EndReminder(long now, long breakLength, bool retry)
+    {
+        SetBlock(now, UsageBlock.Reminder, false, breakLength);
+        if (retry)
+        {
+            // A failed overlay needs a delay to avoid another window opening on the next tick.
+            _remindAfter = now + ReminderRetryMilliseconds;
+            return;
+        }
+
+        ResetProgress();
+        if (Blocks == UsageBlock.None)
+        {
+            // End the reminder's rest state immediately. The next session still waits for input after closure.
+            _awaySince = null;
+        }
+    }
 
     public bool IsResting(long now, long breakLength) =>
         _awaySince is long away && now - away < breakLength;
@@ -119,8 +136,13 @@ internal sealed class UsageSession
     {
         if (_awaySince is long away && at - away >= length)
         {
-            _used = 0;
-            _remindAfter = 0;
+            ResetProgress();
         }
+    }
+
+    private void ResetProgress()
+    {
+        _used = 0;
+        _remindAfter = 0;
     }
 }

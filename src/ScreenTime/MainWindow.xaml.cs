@@ -400,13 +400,13 @@ public partial class MainWindow : Window
         {
             _reminderOverlayWindow = null;
             _reminderScheduler?.MarkReminderClosed();
-            // The timer settles the measured break. Closing the window only records the user's action.
             if (action == "app_exit")
             {
                 return;
             }
             try
             {
+                // Settle the usage cycle on the dispatcher before awaiting the history write.
                 await usageTimer.EndReminderAsync(e, triggeredAt, action);
             }
             catch (Exception ex)

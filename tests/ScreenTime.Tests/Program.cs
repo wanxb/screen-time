@@ -16,7 +16,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Reminder suppression detector skips full-screen media and presentations", TestReminderSuppressionDetector),
     ("Usage timeline defers reminders and settles idle gaps", TestIdleTimeline),
     ("Usage timeline handles overlapping lock and sleep", TestBlockedTimeline),
-    ("Usage timeline distinguishes early dismissal from finished rest", TestReminderTimeline),
+    ("Usage timeline retries a failed overlay and resets after a finished reminder", TestReminderTimeline),
+    ("Closing a reminder starts a full new usage interval", StressTests.ReminderRestartsAfterDismissal),
     ("Windows window routes lock and power messages to the usage timeline", TestWindowsUsageSignals),
     ("Atomic file writer creates and replaces files", TestAtomicFileWriter),
     ("Settings store creates defaults", TestSettingsStoreCreatesDefaults),
@@ -119,16 +120,16 @@ static Task TestReminderTimeline()
     var session = CreateAlmostDueSession();
     session.Observe(2_700_000, 2_700_000, 60_000, 180_000);
     session.SetBlock(2_700_000, UsageBlock.Reminder, true, 180_000);
-    session.SetBlock(2_720_000, UsageBlock.Reminder, false, 180_000);
-    session.DelayReminder(2_780_000);
+    session.EndReminder(2_720_000, 180_000, retry: true);
     session.Observe(2_721_000, 2_721_000, 60_000, 180_000);
     AssertEqual(new SessionProgress(2700, 0, true, false), session.GetProgress(2_721_000, 2_700_000, true));
     session.Observe(2_780_000, 2_780_000, 60_000, 180_000);
     AssertEqual(true, session.GetProgress(2_780_000, 2_700_000, true).CanRemind);
-    // Completing the reopened reminder clears elapsed use through the automatic rest path.
+    // A successful retry closes the break even when no tick landed on its countdown deadline.
     session.SetBlock(2_780_000, UsageBlock.Reminder, true, 180_000);
-    session.Observe(2_960_000, 2_780_000, 60_000, 180_000);
+    session.EndReminder(2_960_000, 180_000, retry: false);
     AssertEqual(new SessionProgress(0, 2700, false, false), session.GetProgress(2_960_000, 2_700_000, true));
+    AssertEqual(false, session.IsResting(2_960_000, 180_000));
     return Task.CompletedTask;
 }
 

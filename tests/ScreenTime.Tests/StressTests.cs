@@ -91,6 +91,87 @@ internal static class StressTests
         Equal(0, second.Reminders.Count, "Calendar rollover never copies reminders to the next date");
     }
 
+    public static async Task ReminderRestartsAfterDismissal()
+    {
+        using var profile = new TestProfile();
+        var settings = new UserSettings { ReminderIntervalMinutes = 45, BreakDurationMinutes = 3, AllowCloseFullscreenReminder = true };
+        using var replay = new UsageReplay(profile.Paths, settings);
+        var scheduler = new ReminderScheduler(settings);
+        var reminders = new List<ReminderDueEventArgs>();
+        UsageSnapshot? latest = null;
+        replay.Timer.SnapshotUpdated += (_, snapshot) =>
+        {
+            latest = snapshot;
+            scheduler.Observe(snapshot);
+        };
+        scheduler.ReminderDue += (_, reminder) =>
+        {
+            reminders.Add(reminder);
+            replay.Timer.SetBlock(UsageBlock.Reminder, true);
+        };
+
+        const long interval = 45 * 60_000;
+        const long start = 1_000;
+        const long firstDue = start + interval;
+        const long dismissedAt = firstDue + 20_000;
+        const long resumedAt = dismissedAt + 2_000;
+        for (var now = start; now <= firstDue; now += 30_000)
+        {
+            await replay.Tick(now, now);
+        }
+
+        // Close before the rest duration elapses, then keep using the PC past the old retry deadline.
+        var dismissed = reminders.Single();
+        await replay.Tick(dismissedAt, dismissedAt);
+        var dailyTotal = replay.Timer.TodayUsage.TotalActiveSeconds;
+        scheduler.MarkReminderClosed();
+        await replay.Timer.EndReminderAsync(dismissed, replay.Clock, "closed");
+        Equal(dailyTotal, replay.Timer.TodayUsage.TotalActiveSeconds, "Closing only resets the current session");
+
+        await replay.Tick(dismissedAt + 1_000, dismissedAt);
+        var afterClose = latest!;
+        await replay.Tick(resumedAt, resumedAt);
+        await replay.Tick(resumedAt + 30_000, resumedAt + 30_000);
+        await replay.Tick(resumedAt + 60_000, resumedAt + 60_000);
+        Equal(1, reminders.Count, "The previous reminder cannot reappear after one minute");
+        Equal(false, afterClose.IsOnBreak, "The overlay's rest status ends with dismissal");
+        Equal(false, afterClose.IsActive, "The dismiss click does not count as post-reminder input");
+        Equal(2700, afterClose.RemainingSeconds, "Closing restores the full interval immediately");
+        Equal(60, replay.Timer.TodayUsage.ContinuousActiveSeconds, "Only usage since resuming counts");
+
+        for (var now = resumedAt + 90_000; now < resumedAt + interval; now += 30_000)
+        {
+            await replay.Tick(now, now);
+        }
+        var nextDue = resumedAt + interval;
+        await replay.Tick(nextDue - 1, nextDue - 1);
+        Equal(1, reminders.Count, "No reminder before the new interval is complete");
+        await replay.Tick(nextDue, nextDue);
+        Equal(2, reminders.Count, "A new reminder is due at the full interval");
+        Equal(2700, reminders[1].ContinuousActiveSeconds, "The new reminder reports only its own interval");
+        var recorded = replay.Timer.TodayUsage.Reminders.Single();
+        Equal("closed", recorded.Action, "History records manual dismissal");
+        Equal(2700, recorded.ContinuousActiveSeconds, "History preserves the usage at the original reminder");
+
+        // Closing a reminder that overlaps a lock must leave the lock in charge of resuming usage.
+        replay.Uptime = nextDue + 1_000;
+        replay.Timer.SetBlock(UsageBlock.Locked, true);
+        replay.Uptime = nextDue + 2_000;
+        scheduler.MarkReminderClosed();
+        await replay.Timer.EndReminderAsync(reminders[1], replay.Clock, "closed");
+        await replay.Timer.EndReminderAsync(reminders[1], replay.Clock, "closed");
+        Equal(2, replay.Timer.TodayUsage.Reminders.Count, "The same close is recorded only once");
+        await replay.Tick(nextDue + 5_000, nextDue + 5_000);
+        Equal(false, latest!.IsActive, "The lock still blocks input after closing the reminder");
+        replay.Uptime = nextDue + 10_000;
+        replay.Timer.SetBlock(UsageBlock.Locked, false);
+        await replay.Tick(nextDue + 11_000, nextDue + 10_000);
+        Equal(false, latest!.IsActive, "Unlocking alone does not start the next interval");
+        await replay.Tick(nextDue + 12_000, nextDue + 12_000);
+        Equal(true, latest!.IsActive, "Fresh input starts the next usage interval");
+        Equal(2700, latest.RemainingSeconds, "The closed reminder's usage cannot carry across a lock");
+    }
+
     public static async Task ConcurrentUsageFiles()
     {
         using var profile = new TestProfile();
@@ -301,10 +382,11 @@ internal static class StressTests
         public UsageStore Store { get; }
         public UsageTimer Timer { get; }
 
-        public UsageReplay(AppDataPaths paths)
+        public UsageReplay(AppDataPaths paths, UserSettings? settings = null)
         {
             Store = new UsageStore(paths);
-            Timer = new UsageTimer(new UserSettings(), new DailyUsage { Date = Date }, Store,
+            // Use the same settings for the replayed timer and the scheduler observing it.
+            Timer = new UsageTimer(settings ?? new UserSettings(), new DailyUsage { Date = Date }, Store,
                 new AppCategoryClassifier(new AppCategoryRuleSet()), () => Uptime, _ => _input,
                 () => new ForegroundAppInfo { ProcessName = "test-app", Name = "Test app" }, () => Clock);
         }
